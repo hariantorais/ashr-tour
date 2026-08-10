@@ -58,7 +58,7 @@ export default function AdminDashboardLayout({
       children: [
         { label: 'Pendaftaran & Seat', href: '/admin/pendaftaran' },
         { label: 'Data Master Jamaah', href: '/admin/jamaah' },
-        { label: 'Kelompok Terbang', href: '/admin/grup' },
+        { label: 'Grup', href: '/admin/grup' },
       ],
     },
     {

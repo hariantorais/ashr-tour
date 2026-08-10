@@ -4,6 +4,8 @@ import { createClient } from '@/lib/supabase/server';
 import {
   assignJamaahGroupSchema,
   createGroupSchema,
+  UpdateGroupInput,
+  updateGroupSchema,
   type AssignJamaahGroupInput,
   type CreateGroupInput,
 } from '@/schemas/group.schema';
@@ -30,10 +32,14 @@ export interface GroupDetailItem {
   id: string;
   schedule_id: string;
   group_name: string;
-  group_type?: 'bus' | 'room' | 'bimbingan' | 'other' | string | null;
+  group_type?: 'bus' | 'room' | 'bimbingan' | 'other' | string | null; // 👈 Ditambahkan
   max_capacity?: number | null;
   capacity?: number | null;
+  current_members?: number | null;
+  leader_name?: string | null;
+  guide_name?: string | null;
   notes?: string | null;
+  status?: string | null;
   created_at?: string;
   schedules?: {
     id: string;
@@ -45,16 +51,16 @@ export interface GroupDetailItem {
   group_members?: GroupMemberWithJamaah[];
 }
 
-// Interface Khusus untuk Pembacaan Raw Query Supabase (Tanpa Any)
 interface RawGroupQueryResult {
   id: string;
   schedule_id: string;
-  group_name?: string | null;
-  name?: string | null;
-  group_type?: string | null;
+  group_name: string;
   max_capacity?: number | null;
-  capacity?: number | null;
+  current_members?: number | null;
+  leader_name?: string | null;
+  guide_name?: string | null;
   notes?: string | null;
+  status?: string | null;
   created_at?: string;
   schedules?: {
     id: string;
@@ -63,54 +69,78 @@ interface RawGroupQueryResult {
       title: string;
     } | null;
   } | null;
-  group_jamaah?: GroupMemberWithJamaah[];
-  group_members?: GroupMemberWithJamaah[];
 }
 
-/**
- * Fetch seluruh daftar grup
- */
 export async function getGroupsAction(): Promise<GroupDetailItem[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase
+
+  const { data: groupsData, error: groupsError } = await supabase
     .from('groups')
     .select(
       `
       *,
-      schedules ( id, departure_date, packages ( title ) ),
-      group_jamaah (
-        id, group_id, jamaah_id, created_at,
-        jamaah ( id, full_name, gender, nik_encrypted, phone_encrypted )
-      )
+      schedules ( id, departure_date, packages ( title ) )
     `
     )
+    .is('deleted_at', null)
     .order('created_at', { ascending: false });
 
-  if (error) {
-    console.error('Error fetching groups:', error.message);
-    throw new Error(`Gagal mengambil data grup: ${error.message}`);
+  if (groupsError) {
+    console.error('Error fetching groups:', groupsError.message);
+    throw new Error(`Gagal mengambil data grup: ${groupsError.message}`);
   }
 
-  const rawList = (data as unknown as RawGroupQueryResult[]) || [];
+  const { data: membersData, error: membersError } = await supabase.from(
+    'group_jamaah'
+  ).select(`
+      id, group_id, jamaah_id, created_at,
+      jamaah ( id, full_name, gender, nik_encrypted, phone_encrypted )
+    `);
 
-  const normalized: GroupDetailItem[] = rawList.map((g) => ({
-    id: g.id,
-    schedule_id: g.schedule_id,
-    group_name: g.group_name || g.name || '',
-    group_type: g.group_type || 'bus',
-    max_capacity: g.max_capacity || g.capacity || 40,
-    capacity: g.max_capacity || g.capacity || 40,
-    notes: g.notes || null,
-    created_at: g.created_at,
-    schedules: g.schedules || null,
-    group_members: g.group_jamaah || g.group_members || [],
-  }));
+  if (membersError) {
+    console.error('Error fetching group members:', membersError.message);
+  }
+
+  const rawMembers = (membersData as unknown as GroupMemberWithJamaah[]) || [];
+  const membersMap = new Map<string, GroupMemberWithJamaah[]>();
+
+  rawMembers.forEach((m) => {
+    const list = membersMap.get(m.group_id) || [];
+    list.push(m);
+    membersMap.set(m.group_id, list);
+  });
+
+  const rawGroups = (groupsData as unknown as RawGroupQueryResult[]) || [];
+
+  const normalized: GroupDetailItem[] = rawGroups.map((g) => {
+    // Ekstraksi kategori dari catatan jika ada
+    let extractedType: string | null = null;
+    if (g.notes && g.notes.includes('[Kategori:')) {
+      const match = g.notes.match(/\[Kategori:\s*(\w+)\]/);
+      if (match) extractedType = match[1].toLowerCase();
+    }
+
+    return {
+      id: g.id,
+      schedule_id: g.schedule_id,
+      group_name: g.group_name,
+      group_type: extractedType || 'bus',
+      max_capacity: g.max_capacity || 40,
+      capacity: g.max_capacity || 40,
+      current_members: g.current_members || 0,
+      leader_name: g.leader_name || null,
+      guide_name: g.guide_name || null,
+      notes: g.notes || null,
+      status: g.status || 'active',
+      created_at: g.created_at,
+      schedules: g.schedules || null,
+      group_members: membersMap.get(g.id) || [],
+    };
+  });
 
   return JSON.parse(JSON.stringify(normalized));
 }
-/**
- * Action Create Group
- */
+
 export async function createGroupAction(rawInput: CreateGroupInput) {
   const validation = createGroupSchema.safeParse(rawInput);
   if (!validation.success) {
@@ -124,19 +154,19 @@ export async function createGroupAction(rawInput: CreateGroupInput) {
   const validData = validation.data;
   const supabase = await createClient();
 
-  // Menyesuaikan payload dengan tipe TablesInsert<'groups'> Supabase
+  const formattedNotes = validData.notes
+    ? `[Kategori: ${validData.group_type.toUpperCase()}] ${validData.notes}`
+    : `[Kategori: ${validData.group_type.toUpperCase()}]`;
+
   const payload: TablesInsert<'groups'> = {
     schedule_id: validData.schedule_id,
     group_name: validData.name,
     max_capacity: validData.capacity,
-    notes: validData.notes || null,
-    // Jika di schema Supabase nama kolomnya adalah 'type'
-    ...(validData.group_type ? { type: validData.group_type } : {}),
+    notes: formattedNotes,
+    status: 'active',
   };
 
-  const { error } = await supabase
-    .from('groups')
-    .insert(payload as unknown as TablesInsert<'groups'>);
+  const { error } = await supabase.from('groups').insert(payload);
 
   if (error) {
     console.error('Error creating group:', error.message);
@@ -147,9 +177,47 @@ export async function createGroupAction(rawInput: CreateGroupInput) {
   return { success: true, message: 'Grup berhasil dibuat.' };
 }
 
-/**
- * Action Assign Jamaah ke Dalam Grup
- */
+export async function updateGroupAction(rawInput: UpdateGroupInput) {
+  const validation = updateGroupSchema.safeParse(rawInput);
+  if (!validation.success) {
+    const firstIssue = validation.error.issues[0];
+    return {
+      success: false,
+      message: firstIssue ? firstIssue.message : 'Input tidak valid',
+    };
+  }
+
+  const { id, name, capacity, notes, group_type, schedule_id } =
+    validation.data;
+  const supabase = await createClient();
+
+  const formattedNotes = notes
+    ? `[Kategori: ${group_type.toUpperCase()}] ${notes}`
+    : `[Kategori: ${group_type.toUpperCase()}]`;
+
+  const { error } = await supabase
+    .from('groups')
+    .update({
+      schedule_id,
+      group_name: name,
+      max_capacity: capacity,
+      notes: formattedNotes,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', id);
+
+  if (error) {
+    console.error('Error updating group:', error.message);
+    return {
+      success: false,
+      message: `Gagal memperbarui grup: ${error.message}`,
+    };
+  }
+
+  revalidatePath('/admin/grup');
+  return { success: true, message: 'Grup berhasil diperbarui.' };
+}
+
 export async function assignJamaahToGroupAction(
   rawInput: AssignJamaahGroupInput
 ) {
@@ -165,14 +233,15 @@ export async function assignJamaahToGroupAction(
   const { group_id, jamaah_ids } = validation.data;
   const supabase = await createClient();
 
-  const inserts = jamaah_ids.map((jamaahId) => ({
-    group_id,
-    jamaah_id: jamaahId,
-  }));
+  // 👈 Menggunakan TablesInsert<'group_jamaah'> yang terdaftar di database.types.ts
+  const inserts: TablesInsert<'group_jamaah'>[] = jamaah_ids.map(
+    (jamaahId) => ({
+      group_id,
+      jamaah_id: jamaahId,
+    })
+  );
 
-  const { error } = await supabase
-    .from('group_jamaah')
-    .insert(inserts as unknown as TablesInsert<'groups'>[]);
+  const { error } = await supabase.from('group_jamaah').insert(inserts);
 
   if (error) {
     console.error('Error assigning jamaah:', error.message);
@@ -186,9 +255,6 @@ export async function assignJamaahToGroupAction(
   return { success: true, message: 'Jamaah berhasil dimasukkan ke grup.' };
 }
 
-/**
- * Action Remove Jamaah dari Grup
- */
 export async function removeJamaahFromGroupAction(memberId: string) {
   if (!memberId) return { success: false, message: 'ID anggota tidak valid.' };
 
@@ -210,14 +276,14 @@ export async function removeJamaahFromGroupAction(memberId: string) {
   return { success: true, message: 'Jamaah berhasil dikeluarkan dari grup.' };
 }
 
-/**
- * Action Delete Group
- */
 export async function deleteGroupAction(groupId: string) {
   if (!groupId) return { success: false, message: 'ID Grup tidak valid.' };
 
   const supabase = await createClient();
-  const { error } = await supabase.from('groups').delete().eq('id', groupId);
+  const { error } = await supabase
+    .from('groups')
+    .update({ deleted_at: new Date().toISOString() })
+    .eq('id', groupId);
 
   if (error) {
     console.error('Error deleting group:', error.message);

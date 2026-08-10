@@ -5,10 +5,9 @@ import ScheduleFormModal, {
 } from '@/components/admin/jadwal/ScheduleFormModal';
 import ScheduleStats from '@/components/admin/jadwal/ScheduleStats'; // 👈 Impor Quick Stats
 import ScheduleTable from '@/components/admin/jadwal/ScheduleTable';
-import { PackageItem } from '@/components/admin/paket/PackageTable';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/hooks/use-toast';
-import { getPackagesAction } from '@/lib/actions/package.actions';
+import { getPackagesAction, PackageItem } from '@/lib/actions/package.actions';
 import {
   deleteScheduleAction,
   getSchedulesAction,

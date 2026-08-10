@@ -205,6 +205,42 @@ export type Database = {
         }
         Relationships: []
       }
+      group_jamaah: {
+        Row: {
+          created_at: string | null
+          group_id: string
+          id: string
+          jamaah_id: string
+        }
+        Insert: {
+          created_at?: string | null
+          group_id: string
+          id?: string
+          jamaah_id: string
+        }
+        Update: {
+          created_at?: string | null
+          group_id?: string
+          id?: string
+          jamaah_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "group_jamaah_group_id_fkey"
+            columns: ["group_id"]
+            isOneToOne: false
+            referencedRelation: "groups"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "group_jamaah_jamaah_id_fkey"
+            columns: ["jamaah_id"]
+            isOneToOne: false
+            referencedRelation: "jamaah"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       groups: {
         Row: {
           created_at: string
@@ -542,7 +578,6 @@ export type Database = {
           deleted_at: string | null
           description: string | null
           duration_days: number
-          ebrochure_url: string | null
           id: string
           slug: string
           title: string
@@ -555,7 +590,6 @@ export type Database = {
           deleted_at?: string | null
           description?: string | null
           duration_days: number
-          ebrochure_url?: string | null
           id?: string
           slug: string
           title: string
@@ -568,7 +602,6 @@ export type Database = {
           deleted_at?: string | null
           description?: string | null
           duration_days?: number
-          ebrochure_url?: string | null
           id?: string
           slug?: string
           title?: string
@@ -786,6 +819,13 @@ export type Database = {
             referencedRelation: "schedules"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "registrations_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
         ]
       }
       room_allocations: {
@@ -841,6 +881,7 @@ export type Database = {
           created_at: string
           deleted_at: string | null
           departure_date: string
+          ebrochure_url: string | null
           id: string
           package_id: string
           price_double: number | null
@@ -855,6 +896,7 @@ export type Database = {
           created_at?: string
           deleted_at?: string | null
           departure_date: string
+          ebrochure_url?: string | null
           id?: string
           package_id: string
           price_double?: number | null
@@ -869,6 +911,7 @@ export type Database = {
           created_at?: string
           deleted_at?: string | null
           departure_date?: string
+          ebrochure_url?: string | null
           id?: string
           package_id?: string
           price_double?: number | null

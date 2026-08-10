@@ -1,7 +1,7 @@
 'use client';
 
-import { DollarSign, FileText, Layers, Package } from 'lucide-react';
-import { PackageItem } from './PackageTable';
+import { PackageItem } from '@/lib/actions/package.actions';
+import { DollarSign, Layers, Package } from 'lucide-react';
 
 interface PackageStatsProps {
   data: PackageItem[];
@@ -11,7 +11,6 @@ export default function PackageStats({ data }: PackageStatsProps) {
   const totalPackages = data.length;
 
   // Hitung jumlah paket yang memiliki E-Brochure PDF
-  const withBrochure = data.filter((p) => Boolean(p.ebrochure_url)).length;
 
   // Cari kategori terbanyak
   const categoryCounts = data.reduce<Record<string, number>>((acc, curr) => {
@@ -80,23 +79,6 @@ export default function PackageStats({ data }: PackageStatsProps) {
           </p>
           <h3 className="text-lg font-extrabold text-slate-900">
             {formatRupiah(avgPrice)}
-          </h3>
-        </div>
-      </div>
-
-      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-3">
-        <div className="p-3 bg-purple-50 text-purple-600 rounded-xl">
-          <FileText className="h-5 w-5" />
-        </div>
-        <div>
-          <p className="text-[11px] font-semibold text-slate-500">
-            Kelengkapan Brosur
-          </p>
-          <h3 className="text-lg font-extrabold text-slate-900">
-            {withBrochure}{' '}
-            <span className="text-xs text-slate-400 font-normal">
-              / {totalPackages} File
-            </span>
           </h3>
         </div>
       </div>

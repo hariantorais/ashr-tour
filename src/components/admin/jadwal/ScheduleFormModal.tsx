@@ -1,7 +1,7 @@
 'use client';
 
-import { PackageItem } from '@/components/admin/paket/PackageTable';
 import { CurrencyInput } from '@/components/ui/CurrencyInput';
+import { PackageItem } from '@/lib/actions/package.actions';
 import { type ScheduleFormValues } from '@/schemas';
 import { Calendar, DollarSign, Loader2, Users, X } from 'lucide-react';
 import { useState } from 'react';
