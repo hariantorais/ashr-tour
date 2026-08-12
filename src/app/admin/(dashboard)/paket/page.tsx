@@ -1,9 +1,9 @@
 'use client';
 
-import ConfirmDeletePackageModal from '@/components/admin/paket/ConfirmDeletePackageModal';
-import PackageFormModal from '@/components/admin/paket/PackageFormModal';
-import PackageTable from '@/components/admin/paket/PackageTable';
-import { type PackageItem } from '@/lib/actions/package.actions';
+import ConfirmDeletePackageModal from '@/app/admin/(dashboard)/paket/_components/ConfirmDeletePackageModal';
+import PackageFormModal from '@/app/admin/(dashboard)/paket/_components/PackageFormModal';
+import PackageTable from '@/app/admin/(dashboard)/paket/_components/PackageTable';
+import { type PackageItem } from '@/app/admin/(dashboard)/paket/_lib/package.actions';
 import { Package, Plus, Search } from 'lucide-react';
 import { useState } from 'react';
 

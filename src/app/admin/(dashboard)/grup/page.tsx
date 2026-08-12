@@ -1,12 +1,12 @@
 'use client';
 
-import AssignJamaahModal from '@/components/admin/grup/AssignJamaahModal';
-import GroupCard from '@/components/admin/grup/GroupCard';
-import GroupFormModal from '@/components/admin/grup/GroupFormModal';
+import AssignJamaahModal from '@/app/admin/(dashboard)/grup/_components/AssignJamaahModal';
+import GroupCard from '@/app/admin/(dashboard)/grup/_components/GroupCard';
+import GroupFormModal from '@/app/admin/(dashboard)/grup/_components/GroupFormModal';
 import GroupTabNavigation, {
   type GroupTabCategory,
-} from '@/components/admin/grup/GroupTabNavigation';
-import ScheduleFilterHeader from '@/components/admin/grup/ScheduleFilterHeader';
+} from '@/app/admin/(dashboard)/grup/_components/GroupTabNavigation';
+import ScheduleFilterHeader from '@/app/admin/(dashboard)/grup/_components/ScheduleFilterHeader';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import type { SearchableOption } from '@/components/ui/SearchableSelect';
 import {

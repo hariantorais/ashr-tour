@@ -1,0 +1,184 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* =========================================================
+   1. BRAND TOKENS (Ashr Tour Design Tokens)
+   ========================================================= */
+@theme {
+  --color-brand-gold: #D4AF35;
+  --color-brand-gold-hover: #B89628;
+  --color-brand-charcoal: #111111;
+  --color-brand-offwhite: #F9F9F9;
+
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-heading: 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+/* =========================================================
+   2. SHADCN UI COMPATIBILITY THEME INLINE
+   Peta variabel CSS HSL/OKLCH ke Tailwind Utility Classes
+   ========================================================= */
+@theme inline {
+  --font-sans: var(--font-sans);
+  --font-heading: var(--font-sans);
+
+  /* Mapping Shadcn Semantic Colors */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+
+  /* Brand Gold disuntikkan ke Primary Shadcn */
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+
+  /* Brand Charcoal disuntikkan ke Secondary Shadcn */
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Sidebar Tokens */
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Radius Tokens */
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+}
+
+/* =========================================================
+   3. SHADCN ROOT VARIABLES (Disesuaikan dengan Brand Ashr Tour)
+   ========================================================= */
+:root {
+  --background: oklch(1 0 0);
+  /* White */
+  --foreground: oklch(0.145 0 0);
+  /* Charcoal Text */
+
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+
+  /* 🎯 PRIMARY: Gold (#D4AF35) */
+  --primary: oklch(0.75 0.14 85);
+  --primary-foreground: oklch(0.12 0 0);
+  /* Teks gelap di atas tombol Gold */
+
+  /* 🎯 SECONDARY: Dark Charcoal (#111111) */
+  --secondary: oklch(0.12 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  /* Teks terang di atas Charcoal */
+
+  --muted: oklch(0.97 0 0);
+  /* Off-white #F9F9F9 */
+  --muted-foreground: oklch(0.556 0 0);
+
+  --accent: oklch(0.96 0.02 85);
+  /* Light Gold Tint */
+  --accent-foreground: oklch(0.145 0 0);
+
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.75 0.14 85);
+  /* Ring Gold */
+
+  --radius: 0.75rem;
+
+  /* Sidebar Dark Theme untuk Admin */
+  --sidebar: oklch(0.12 0 0);
+  /* Dark Charcoal */
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.75 0.14 85);
+  /* Gold Active State */
+  --sidebar-primary-foreground: oklch(0.12 0 0);
+  --sidebar-accent: oklch(0.2 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(0.2 0 0);
+  --sidebar-ring: oklch(0.75 0.14 85);
+}
+
+.dark {
+  --background: oklch(0.12 0 0);
+  --foreground: oklch(0.985 0 0);
+
+  --card: oklch(0.16 0 0);
+  --card-foreground: oklch(0.985 0 0);
+
+  --popover: oklch(0.16 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+
+  --primary: oklch(0.75 0.14 85);
+  /* Gold tetap konsisten */
+  --primary-foreground: oklch(0.12 0 0);
+
+  --secondary: oklch(0.2 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+
+  --muted: oklch(0.2 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+
+  --accent: oklch(0.25 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 12%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.75 0.14 85);
+
+  --sidebar: oklch(0.1 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.75 0.14 85);
+  --sidebar-primary-foreground: oklch(0.12 0 0);
+  --sidebar-accent: oklch(0.18 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.75 0.14 85);
+}
+
+/* =========================================================
+   4. BASE & UTILITY CLASSES
+   ========================================================= */
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+}
+
+@layer components {
+  .input-field {
+    @apply w-full h-11 px-3 py-0 border border-gray-200 rounded-lg text-secondary placeholder-gray-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all bg-white text-sm leading-normal appearance-none box-border;
+  }
+
+  .label-field {
+    @apply block text-xs font-bold text-secondary uppercase tracking-wider mb-1;
+  }
+}

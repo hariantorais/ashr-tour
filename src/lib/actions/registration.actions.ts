@@ -7,6 +7,7 @@ import {
   type RegistrationFormValues,
 } from '@/schemas/registration.schema';
 import { revalidatePath } from 'next/cache';
+import { createAdminClient } from '../supabase/admin';
 
 export interface JamaahItemRelation {
   id: string;
@@ -15,6 +16,13 @@ export interface JamaahItemRelation {
   phone_encrypted: string;
   email_encrypted?: string | null;
   relationship?: string | null;
+}
+
+export interface ActionResponse {
+  success: boolean;
+  message?: string;
+  errors?: Record<string, string[]>;
+  data?: unknown;
 }
 
 export interface RegistrationItem {
@@ -58,7 +66,7 @@ function safeDecrypt(encryptedText: string | null | undefined): string {
  */
 export async function createRegistrationByAdminAction(
   input: RegistrationFormValues
-) {
+): Promise<ActionResponse> {
   const parsed = registrationSchema.safeParse(input);
   if (!parsed.success) {
     const formattedErrors = parsed.error.flatten().fieldErrors;
@@ -69,13 +77,27 @@ export async function createRegistrationByAdminAction(
     };
   }
 
-  const supabase = await createClient();
+  // Cek otentikasi user via server client biasa
+  const authSupabase = await createClient();
+  const {
+    data: { user },
+    error: authError,
+  } = await authSupabase.auth.getUser();
+
+  if (authError || !user) {
+    return {
+      success: false,
+      message: 'Sesi login tidak valid. Silakan login ulang.',
+    };
+  }
+
+  const adminSupabase = createAdminClient();
   const data = parsed.data;
 
   const regNumber = `REG-${new Date().getFullYear()}${String(new Date().getMonth() + 1).padStart(2, '0')}-${Math.floor(1000 + Math.random() * 9000)}`;
 
-  // A. Simpan ke Tabel Registrations
-  const { data: registration, error: regError } = await supabase
+  // A. Simpan ke Tabel Registrations via Admin Client
+  const { data: registration, error: regError } = await adminSupabase
     .from('registrations')
     .insert({
       registration_number: regNumber,
@@ -86,6 +108,7 @@ export async function createRegistrationByAdminAction(
       payment_status: 'unpaid',
       agent_id:
         data.agent_id && data.agent_id.trim() !== '' ? data.agent_id : null,
+      user_id: user.id,
     })
     .select()
     .single();
@@ -98,7 +121,7 @@ export async function createRegistrationByAdminAction(
     };
   }
 
-  // B. Olah jamaah: Apakah dari array family_members ATAU single input
+  // B. Olah jamaah: Array family_members ATAU single input
   let membersToInsert = data.family_members || [];
 
   if (membersToInsert.length === 0 && data.full_name) {
@@ -117,7 +140,7 @@ export async function createRegistrationByAdminAction(
     ];
   }
 
-  // C. Simpan / Auto-Link Jamaah ke Master Data
+  // C. Simpan / Auto-Link Jamaah ke Master Data via Admin Client
   for (const member of membersToInsert) {
     const rawNik = member.identity_number || '';
     const rawPhone = member.phone_number || '';
@@ -127,14 +150,14 @@ export async function createRegistrationByAdminAction(
     const nikEncrypted = rawNik ? encryptData(rawNik) : '';
     const phoneEncrypted = rawPhone ? encryptData(rawPhone) : '';
     const emailEncrypted =
-      rawEmail.trim() !== '' ? encryptData(rawEmail.trim()) : null;
+      rawEmail.trim() !== '' ? encryptData(rawEmail.trim()) : '';
     const passportEncrypted =
-      rawPassport.trim() !== '' ? encryptData(rawPassport.trim()) : null;
+      rawPassport.trim() !== '' ? encryptData(rawPassport.trim()) : '';
 
     let existingJamaahId: string | null = null;
 
     if (rawNik) {
-      const { data: existNik } = await supabase
+      const { data: existNik } = await adminSupabase
         .from('jamaah')
         .select('id')
         .eq('nik_encrypted', nikEncrypted)
@@ -143,8 +166,8 @@ export async function createRegistrationByAdminAction(
       if (existNik) existingJamaahId = existNik.id;
     }
 
-    if (!existingJamaahId && rawPassport) {
-      const { data: existPassport } = await supabase
+    if (!existingJamaahId && passportEncrypted) {
+      const { data: existPassport } = await adminSupabase
         .from('jamaah')
         .select('id')
         .eq('passport_number_encrypted', passportEncrypted)
@@ -164,7 +187,7 @@ export async function createRegistrationByAdminAction(
         member.birth_date && member.birth_date.trim() !== ''
           ? member.birth_date
           : new Date().toISOString().split('T')[0],
-      passport_number_encrypted: passportEncrypted,
+      passport_number_encrypted: passportEncrypted || null,
       passport_expiry:
         member.passport_expiry && member.passport_expiry.trim() !== ''
           ? member.passport_expiry
@@ -173,7 +196,7 @@ export async function createRegistrationByAdminAction(
     };
 
     if (existingJamaahId) {
-      const { error: updateError } = await supabase
+      const { error: updateError } = await adminSupabase
         .from('jamaah')
         .update(payload)
         .eq('id', existingJamaahId);
@@ -182,13 +205,16 @@ export async function createRegistrationByAdminAction(
         console.error('Error update existing jamaah:', updateError.message);
       }
     } else {
-      const { error: insertError } = await supabase
+      const { error: insertError } = await adminSupabase
         .from('jamaah')
         .insert(payload);
 
       if (insertError) {
         console.error('Error insert new jamaah:', insertError.message);
-        await supabase.from('registrations').delete().eq('id', registration.id);
+        await adminSupabase
+          .from('registrations')
+          .delete()
+          .eq('id', registration.id);
         return {
           success: false,
           message: `Gagal menyimpan data jamaah: ${insertError.message}`,
@@ -197,8 +223,27 @@ export async function createRegistrationByAdminAction(
     }
   }
 
+  // D. Update Sisa Kuota di Tabel Schedules
+  const { data: scheduleData } = await adminSupabase
+    .from('schedules')
+    .select('remaining_quota')
+    .eq('id', data.schedule_id)
+    .single();
+
+  if (scheduleData) {
+    const newQuota = Math.max(
+      0,
+      scheduleData.remaining_quota - membersToInsert.length
+    );
+    await adminSupabase
+      .from('schedules')
+      .update({ remaining_quota: newQuota })
+      .eq('id', data.schedule_id);
+  }
+
   revalidatePath('/admin/jamaah');
   revalidatePath('/admin/pendaftaran');
+  revalidatePath(`/admin/jadwal/${data.schedule_id}`);
 
   return {
     success: true,
@@ -211,7 +256,7 @@ export async function createRegistrationByAdminAction(
  * 2. Mengambil Seluruh Daftar Pendaftaran Jamaah
  */
 export async function getRegistrationsAction(): Promise<RegistrationItem[]> {
-  const supabase = await createClient();
+  const supabase = createAdminClient();
   const { data, error } = await supabase
     .from('registrations')
     .select(
@@ -289,11 +334,11 @@ export async function updateRegistrationAction(
     };
   }
 
-  const supabase = await createClient();
+  const adminSupabase = createAdminClient();
   const data = parsed.data;
 
   // A. Update data utama pendaftaran
-  const { error: regError } = await supabase
+  const { error: regError } = await adminSupabase
     .from('registrations')
     .update({
       schedule_id: data.schedule_id,
@@ -337,14 +382,14 @@ export async function updateRegistrationAction(
     const nikEncrypted = rawNik ? encryptData(rawNik) : '';
     const phoneEncrypted = rawPhone ? encryptData(rawPhone) : '';
     const emailEncrypted =
-      rawEmail.trim() !== '' ? encryptData(rawEmail.trim()) : null;
+      rawEmail.trim() !== '' ? encryptData(rawEmail.trim()) : '';
     const passportEncrypted =
-      rawPassport.trim() !== '' ? encryptData(rawPassport.trim()) : null;
+      rawPassport.trim() !== '' ? encryptData(rawPassport.trim()) : '';
 
     let existingJamaahId: string | null = null;
 
     if (rawNik) {
-      const { data: existNik } = await supabase
+      const { data: existNik } = await adminSupabase
         .from('jamaah')
         .select('id')
         .eq('nik_encrypted', nikEncrypted)
@@ -353,8 +398,8 @@ export async function updateRegistrationAction(
       if (existNik) existingJamaahId = existNik.id;
     }
 
-    if (!existingJamaahId && rawPassport) {
-      const { data: existPassport } = await supabase
+    if (!existingJamaahId && passportEncrypted) {
+      const { data: existPassport } = await adminSupabase
         .from('jamaah')
         .select('id')
         .eq('passport_number_encrypted', passportEncrypted)
@@ -373,8 +418,8 @@ export async function updateRegistrationAction(
       birth_date:
         member.birth_date && member.birth_date.trim() !== ''
           ? member.birth_date
-          : undefined,
-      passport_number_encrypted: passportEncrypted,
+          : new Date().toISOString().split('T')[0],
+      passport_number_encrypted: passportEncrypted || null,
       passport_expiry:
         member.passport_expiry && member.passport_expiry.trim() !== ''
           ? member.passport_expiry
@@ -383,9 +428,12 @@ export async function updateRegistrationAction(
     };
 
     if (existingJamaahId) {
-      await supabase.from('jamaah').update(payload).eq('id', existingJamaahId);
+      await adminSupabase
+        .from('jamaah')
+        .update(payload)
+        .eq('id', existingJamaahId);
     } else {
-      await supabase.from('jamaah').insert(payload);
+      await adminSupabase.from('jamaah').insert(payload);
     }
   }
 
@@ -407,8 +455,8 @@ export async function updateRegistrationStatusAction(
 ) {
   if (!id) return { success: false, message: 'ID Pendaftaran tidak valid.' };
 
-  const supabase = await createClient();
-  const { error } = await supabase
+  const adminSupabase = createAdminClient();
+  const { error } = await adminSupabase
     .from('registrations')
     .update({ status, updated_at: new Date().toISOString() })
     .eq('id', id);
@@ -428,23 +476,67 @@ export async function updateRegistrationStatusAction(
 /**
  * 5. Soft Delete Pendaftaran
  */
-export async function deleteRegistrationAction(id: string) {
-  if (!id) return { success: false, message: 'ID Pendaftaran tidak valid.' };
+export async function deleteRegistrationAction(
+  id: string
+): Promise<ActionResponse> {
+  try {
+    const adminSupabase = createAdminClient();
 
-  const supabase = await createClient();
-  const { error } = await supabase
-    .from('registrations')
-    .update({ deleted_at: new Date().toISOString() })
-    .eq('id', id);
+    // 1. Ambil data pendaftaran & hitung jumlah jamaah yang akan dihapus
+    const { data: reg, error: fetchError } = await adminSupabase
+      .from('registrations')
+      .select('schedule_id, jamaah(id)')
+      .eq('id', id)
+      .single();
 
-  if (error) {
+    if (fetchError || !reg) {
+      return { success: false, message: 'Data pendaftaran tidak ditemukan.' };
+    }
+
+    const jamaahCount = reg.jamaah?.length || 1;
+
+    // 2. Hapus data jamaah terkait
+    await adminSupabase.from('jamaah').delete().eq('registration_id', id);
+
+    // 3. Hapus data pendaftaran utama
+    const { error: regError } = await adminSupabase
+      .from('registrations')
+      .delete()
+      .eq('id', id);
+
+    if (regError) {
+      return {
+        success: false,
+        message: `Gagal menghapus: ${regError.message}`,
+      };
+    }
+
+    // 4. 💡 KEMBALIKAN KUOTA JADWAL (Tambahkan kembali remaining_quota)
+    if (reg.schedule_id) {
+      const { data: schedule } = await adminSupabase
+        .from('schedules')
+        .select('remaining_quota')
+        .eq('id', reg.schedule_id)
+        .single();
+
+      if (schedule) {
+        await adminSupabase
+          .from('schedules')
+          .update({
+            remaining_quota: schedule.remaining_quota + jamaahCount,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', reg.schedule_id);
+      }
+    }
+
     return {
-      success: false,
-      message: `Gagal menghapus pendaftaran: ${error.message}`,
+      success: true,
+      message: 'Pendaftaran dihapus dan kuota jadwal telah diperbarui.',
     };
+  } catch (err: unknown) {
+    const message =
+      err instanceof Error ? err.message : 'Terjadi kesalahan sistem.';
+    return { success: false, message };
   }
-
-  revalidatePath('/admin/pendaftaran');
-
-  return { success: true, message: 'Pendaftaran berhasil dihapus.' };
 }

@@ -1,7 +1,7 @@
 'use client';
 
+import DocumentUploadCard from '@/app/admin/(dashboard)/jamaah/_components/DocumentUploadCard';
 import DocumentStatus from '@/components/admin/DocumentStatus';
-import DocumentUploadCard from '@/components/admin/jamaah/DocumentUploadCard';
 import {
   getJamaahByIdAction,
   type JamaahDetailItem,

@@ -2,8 +2,8 @@
 
 import ArticleFormModal, {
   ArticleItem,
-} from '@/components/admin/artikel/ArticleFormModal';
-import ArticleTable from '@/components/admin/artikel/ArticleTable';
+} from '@/app/admin/(dashboard)/artikel/_components/ArticleFormModal';
+import ArticleTable from '@/app/admin/(dashboard)/artikel/_components/ArticleTable';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/hooks/use-toast';
 import {

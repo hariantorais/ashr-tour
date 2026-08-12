@@ -1,7 +1,7 @@
 'use client';
 
-import JamaahFormModal from '@/components/admin/jamaah/JamaahFormModal';
-import JamaahTable from '@/components/admin/jamaah/JamaahTable';
+import JamaahFormModal from '@/app/admin/(dashboard)/jamaah/_components/JamaahFormModal';
+import JamaahTable from '@/app/admin/(dashboard)/jamaah/_components/JamaahTable';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import {
   deleteJamaahAction,

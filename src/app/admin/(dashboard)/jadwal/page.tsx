@@ -1,319 +1,256 @@
 'use client';
 
-import ScheduleFormModal, {
-  ScheduleItem,
-} from '@/components/admin/jadwal/ScheduleFormModal';
-import ScheduleStats from '@/components/admin/jadwal/ScheduleStats'; // 👈 Impor Quick Stats
-import ScheduleTable from '@/components/admin/jadwal/ScheduleTable';
-import ConfirmDialog from '@/components/ui/ConfirmDialog';
-import { useToast } from '@/hooks/use-toast';
-import { getPackagesAction, PackageItem } from '@/lib/actions/package.actions';
+import ConfirmDeleteScheduleModal from '@/app/admin/(dashboard)/jadwal/_components/ConfirmDeleteScheduleModal';
+import ScheduleFilterBar, {
+  type StatusFilterType,
+} from '@/app/admin/(dashboard)/jadwal/_components/ScheduleFilterBar';
+import ScheduleFormModal from '@/app/admin/(dashboard)/jadwal/_components/ScheduleFormModal';
+import ScheduleHeader from '@/app/admin/(dashboard)/jadwal/_components/ScheduleHeader';
+import ScheduleStats from '@/app/admin/(dashboard)/jadwal/_components/ScheduleStats';
+import ScheduleTable from '@/app/admin/(dashboard)/jadwal/_components/ScheduleTable';
 import {
   deleteScheduleAction,
   getSchedulesAction,
-  upsertScheduleAction,
-} from '@/lib/actions/schedule.actions';
-import { type ScheduleFormValues } from '@/schemas';
-import { Filter, Loader2, Plus, Search } from 'lucide-react';
-import { useEffect, useState } from 'react';
+  type ScheduleWithPackage,
+} from '@/app/admin/(dashboard)/jadwal/_lib/schedule.actions';
+import { Button } from '@/components/ui/button';
+import { useToast } from '@/hooks/use-toast';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Loader2 } from 'lucide-react';
+import { useMemo, useState } from 'react';
 
-export default function AdminJadwalPage() {
-  const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
-  const [packages, setPackages] = useState<PackageItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState('');
-
-  // State Filter Baru
-  const [selectedPackageFilter, setSelectedPackageFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'upcoming' | 'past'>(
-    'all'
-  );
-
-  // Modal State
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [selectedSchedule, setSelectedSchedule] = useState<ScheduleItem | null>(
-    null
-  );
-
-  // Confirm Dialog State
-  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
-
+export default function SchedulesPage() {
+  const queryClient = useQueryClient();
   const { toast } = useToast();
 
-  useEffect(() => {
-    let isMounted = true;
+  // Inisialisasi Tahun & Bulan Saat Ini
+  const now = useMemo(() => new Date(), []);
+  const currentYear = useMemo(() => now.getFullYear().toString(), [now]);
+  const currentMonth = useMemo(
+    () => (now.getMonth() + 1).toString().padStart(2, '0'),
+    [now]
+  );
 
-    async function initData() {
-      try {
-        const [scheduleData, packageData] = await Promise.all([
-          getSchedulesAction(),
-          getPackagesAction(),
-        ]);
+  const [isFormModalOpen, setIsFormModalOpen] = useState(false);
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [selectedSchedule, setSelectedSchedule] =
+    useState<ScheduleWithPackage | null>(null);
 
-        if (isMounted) {
-          setSchedules((scheduleData as ScheduleItem[]) || []);
-          setPackages((packageData as PackageItem[]) || []);
-        }
-      } catch (err) {
-        console.error(err);
+  // Filter & Search State
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilterType>('ALL');
+  const [selectedYear, setSelectedYear] = useState<string>(currentYear);
+  const [selectedMonth, setSelectedMonth] = useState<string>(currentMonth);
+
+  // Query Data
+  const {
+    data: schedules = [],
+    isLoading,
+    isError,
+    error,
+    refetch,
+    isFetching,
+  } = useQuery<ScheduleWithPackage[]>({
+    queryKey: ['schedules'],
+    queryFn: () => getSchedulesAction(),
+  });
+
+  // Ambil daftar tahun unik dari data keberangkatan (Selalu sertakan tahun berjalan)
+  const availableYears = useMemo(() => {
+    const yearsSet = new Set<string>();
+    yearsSet.add(currentYear);
+    schedules.forEach((item) => {
+      if (item.departure_date) {
+        const year = new Date(item.departure_date).getFullYear().toString();
+        yearsSet.add(year);
+      }
+    });
+    return Array.from(yearsSet).sort();
+  }, [schedules, currentYear]);
+
+  // 🔹 TAHAP 1: Filter berdasarkan Tahun & Bulan terpilih saja
+  const baseFilteredSchedules = useMemo(() => {
+    return schedules.filter((item) => {
+      let matchesYear = true;
+      if (selectedYear !== 'ALL' && item.departure_date) {
+        const itemYear = new Date(item.departure_date).getFullYear().toString();
+        matchesYear = itemYear === selectedYear;
+      }
+
+      let matchesMonth = true;
+      if (selectedMonth !== 'ALL' && item.departure_date) {
+        const itemMonth = (new Date(item.departure_date).getMonth() + 1)
+          .toString()
+          .padStart(2, '0');
+        matchesMonth = itemMonth === selectedMonth;
+      }
+
+      return matchesYear && matchesMonth;
+    });
+  }, [schedules, selectedYear, selectedMonth]);
+
+  // 🔹 TAHAP 2: Filter berdasarkan Search Query & Status Filter (Menggunakan baseFilteredSchedules)
+  const filteredSchedules = useMemo(() => {
+    const todayStr = new Date().toISOString().split('T')[0];
+
+    return baseFilteredSchedules.filter((item) => {
+      // Cek pencarian kata kunci
+      const matchesSearch = item.packages?.title
+        .toLowerCase()
+        .includes(searchQuery.toLowerCase());
+
+      // Cek apakah jadwal sudah berangkat (departure_date < hari ini)
+      const hasDeparted = item.departure_date
+        ? item.departure_date < todayStr
+        : false;
+
+      let matchesStatus = true;
+      if (statusFilter === 'AVAILABLE') {
+        matchesStatus = item.remaining_quota > 0 && !hasDeparted;
+      } else if (statusFilter === 'FULL') {
+        matchesStatus = item.remaining_quota <= 0 && !hasDeparted;
+      } else if (statusFilter === 'COMPLETED') {
+        matchesStatus = hasDeparted;
+      }
+
+      return matchesSearch && matchesStatus;
+    });
+  }, [baseFilteredSchedules, searchQuery, statusFilter]);
+
+  // Mutation Hapus
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => deleteScheduleAction(id),
+    onSuccess: (res) => {
+      if (res.success) {
         toast({
-          title: 'Gagal Memuat Data',
-          description: 'Gagal mengambil data jadwal atau paket.',
+          title: 'Berhasil Dihapus',
+          description: res.message || 'Jadwal keberangkatan berhasil dihapus.',
+        });
+        queryClient.invalidateQueries({ queryKey: ['schedules'] });
+        setIsDeleteModalOpen(false);
+        setSelectedSchedule(null);
+      } else {
+        toast({
+          title: 'Gagal Menghapus',
+          description: res.message,
           variant: 'destructive',
         });
-      } finally {
-        if (isMounted) setLoading(false);
       }
-    }
+    },
+    onError: (err: Error) => {
+      toast({
+        title: 'Error Server',
+        description: err.message || 'Terjadi kesalahan sistem saat menghapus.',
+        variant: 'destructive',
+      });
+    },
+  });
 
-    void initData();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [toast]);
-
-  const handleOpenAdd = () => {
+  // Handlers
+  const handleOpenCreateModal = () => {
     setSelectedSchedule(null);
-    setIsModalOpen(true);
+    setIsFormModalOpen(true);
   };
 
-  const handleOpenEdit = (item: ScheduleItem) => {
-    setSelectedSchedule(item);
-    setIsModalOpen(true);
+  const handleOpenEditModal = (schedule: ScheduleWithPackage) => {
+    setSelectedSchedule(schedule);
+    setIsFormModalOpen(true);
   };
 
-  // 🎯 FUNGSI DUPLIKAT JADWAL
-  const handleOpenDuplicate = (item: ScheduleItem) => {
-    // Salin konfigurasi tanpa ID agar dianggap sebagai data baru di Modal
-    const duplicatedItem: ScheduleItem = {
-      ...item,
-      id: '', // Reset ID
-      departure_date: '', // Minta admin pilih tanggal baru
-      return_date: '',
-      remaining_quota: item.quota, // Reset sisa kuota ke penuh
-    };
-
-    setSelectedSchedule(duplicatedItem);
-    setIsModalOpen(true);
-
+  const handleDuplicateModal = (schedule: ScheduleWithPackage) => {
+    setSelectedSchedule({ ...schedule, id: '' });
+    setIsFormModalOpen(true);
     toast({
-      title: 'Duplikat Konfigurasi',
-      description: 'Silakan pilih tanggal keberangkatan baru untuk jadwal ini.',
+      title: 'Duplikat Jadwal',
+      description: 'Silakan sesuaikan tanggal untuk jadwal baru ini.',
     });
   };
 
-  const handleSubmitForm = async (values: ScheduleFormValues) => {
-    const res = await upsertScheduleAction(values);
-
-    if (res.success && res.data) {
-      const updatedItem = res.data as ScheduleItem;
-
-      setSchedules((prev) => {
-        const index = prev.findIndex((s) => s.id === updatedItem.id);
-        if (index !== -1) {
-          const next = [...prev];
-          next[index] = updatedItem;
-          return next;
-        } else {
-          return [updatedItem, ...prev];
-        }
-      });
-
-      setIsModalOpen(false);
-
-      toast({
-        title: 'Berhasil Disimpan',
-        description: res.message || 'Jadwal keberangkatan berhasil disimpan.',
-      });
-
-      return { success: true };
-    } else {
-      toast({
-        title: 'Gagal Menyimpan',
-        description: res.message || 'Terjadi kesalahan saat menyimpan jadwal.',
-        variant: 'destructive',
-      });
-
-      return {
-        success: false,
-        message: res.message || 'Gagal menyimpan data jadwal.',
-      };
-    }
+  const handleOpenDeleteModal = (schedule: ScheduleWithPackage) => {
+    setSelectedSchedule(schedule);
+    setIsDeleteModalOpen(true);
   };
-
-  const handleConfirmDelete = async () => {
-    if (!deleteTargetId) return;
-
-    setIsDeleting(true);
-    const res = await deleteScheduleAction(deleteTargetId);
-    setIsDeleting(false);
-
-    if (res.success) {
-      setSchedules((prev) => prev.filter((s) => s.id !== deleteTargetId));
-      setDeleteTargetId(null);
-
-      toast({
-        title: 'Jadwal Dihapus',
-        description: 'Jadwal keberangkatan berhasil dihapus.',
-      });
-    } else {
-      toast({
-        title: 'Gagal Menghapus',
-        description: res.message || 'Jadwal keberangkatan tidak dapat dihapus.',
-        variant: 'destructive',
-      });
-    }
-  };
-
-  // 🎯 LOGIKA FILTERING MULTI-KRITERIA
-  const today = new Date().toISOString().split('T')[0];
-
-  const filteredSchedules = schedules.filter((item) => {
-    const matchesSearch = (item.packages?.title || '')
-      .toLowerCase()
-      .includes(searchTerm.toLowerCase());
-
-    const matchesPackage = selectedPackageFilter
-      ? String(item.package_id) === String(selectedPackageFilter)
-      : true;
-
-    const itemDepDate = item.departure_date.split('T')[0];
-    const matchesStatus =
-      statusFilter === 'all'
-        ? true
-        : statusFilter === 'upcoming'
-          ? itemDepDate >= today
-          : itemDepDate < today;
-
-    return matchesSearch && matchesPackage && matchesStatus;
-  });
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <div>
-          <h1 className="text-2xl font-extrabold text-slate-900">
-            Jadwal Keberangkatan
-          </h1>
-          <p className="text-xs text-slate-500">
-            Kelola alokasi kuota jamaah, tanggal berangkat, dan keberangkatan
-            paket.
+      {/* 1. Header & Quick Actions */}
+      <ScheduleHeader
+        onRefresh={() => refetch()}
+        isFetching={isFetching}
+        onCreateNew={handleOpenCreateModal}
+      />
+
+      {/* 2. Ringkasan Metrik / Stats (Menggunakan baseFilteredSchedules) */}
+      <ScheduleStats data={baseFilteredSchedules} />
+
+      {/* 3. Bar Pencarian & Filter */}
+      <ScheduleFilterBar
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        statusFilter={statusFilter}
+        onStatusFilterChange={setStatusFilter}
+        selectedYear={selectedYear}
+        onYearChange={setSelectedYear}
+        availableYears={availableYears}
+        selectedMonth={selectedMonth}
+        onMonthChange={setSelectedMonth}
+        baseSchedules={baseFilteredSchedules}
+        totalCount={baseFilteredSchedules.length}
+      />
+
+      {/* 4. Tabel Konten Utama (Menggunakan filteredSchedules) */}
+      {isLoading ? (
+        <div className="flex flex-col items-center justify-center p-12 bg-white rounded-2xl border border-slate-100 shadow-2xs">
+          <Loader2 className="h-8 w-8 text-amber-500 animate-spin mb-2" />
+          <p className="text-xs text-slate-500 font-medium">
+            Memuat data jadwal keberangkatan...
           </p>
         </div>
-        <button
-          onClick={handleOpenAdd}
-          className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold px-4 py-2.5 rounded-xl text-xs flex items-center gap-2 cursor-pointer transition-all shadow-xs"
-        >
-          <Plus className="h-4 w-4" /> Tambah Jadwal Baru
-        </button>
-      </div>
-
-      {/* 🎯 1. QUICK STATS OVERVIEW */}
-      {!loading && <ScheduleStats data={schedules} />}
-
-      {/* 🎯 2. FILTER SEARCH & DROPDOWN */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div className="relative">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Cari berdasarkan nama paket..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-amber-500"
-            />
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Filter className="h-4 w-4 text-slate-400 shrink-0" />
-            <select
-              value={selectedPackageFilter}
-              onChange={(e) => setSelectedPackageFilter(e.target.value)}
-              className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-amber-500 bg-white"
-            >
-              <option value="">-- Semua Paket --</option>
-              {packages.map((pkg) => (
-                <option key={pkg.id} value={String(pkg.id)}>
-                  {pkg.title}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Status Filter Tabs */}
-          <div className="flex bg-slate-100 p-1 rounded-xl">
-            <button
-              onClick={() => setStatusFilter('all')}
-              className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition-all ${
-                statusFilter === 'all'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-500 hover:text-slate-900'
-              }`}
-            >
-              Semua
-            </button>
-            <button
-              onClick={() => setStatusFilter('upcoming')}
-              className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition-all ${
-                statusFilter === 'upcoming'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-500 hover:text-slate-900'
-              }`}
-            >
-              Mendatang
-            </button>
-            <button
-              onClick={() => setStatusFilter('past')}
-              className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition-all ${
-                statusFilter === 'past'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-500 hover:text-slate-900'
-              }`}
-            >
-              Selesai
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {loading ? (
-        <div className="p-12 text-center text-slate-400">
-          <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2" />
-          Memuat jadwal keberangkatan...
+      ) : isError ? (
+        <div className="p-6 bg-rose-50 border border-rose-100 rounded-2xl text-center space-y-3">
+          <p className="text-xs font-semibold text-rose-600">
+            {error instanceof Error
+              ? error.message
+              : 'Gagal memuat data jadwal keberangkatan.'}
+          </p>
+          <Button
+            size="sm"
+            variant="destructive"
+            onClick={() => refetch()}
+            className="font-bold text-xs rounded-xl"
+          >
+            Coba Lagi
+          </Button>
         </div>
       ) : (
         <ScheduleTable
           data={filteredSchedules}
-          onEdit={handleOpenEdit}
-          onDuplicate={handleOpenDuplicate}
-          onDelete={(id) => setDeleteTargetId(id)}
+          onEdit={handleOpenEditModal}
+          onDelete={handleOpenDeleteModal}
         />
       )}
 
+      {/* Modals */}
       <ScheduleFormModal
-        key={
-          selectedSchedule?.id || (isModalOpen ? 'modal-open' : 'modal-closed')
-        }
-        isOpen={isModalOpen}
+        isOpen={isFormModalOpen}
         initialData={selectedSchedule}
-        packageOptions={packages}
-        onClose={() => setIsModalOpen(false)}
-        onSubmit={handleSubmitForm}
+        onClose={() => {
+          setIsFormModalOpen(false);
+          setSelectedSchedule(null);
+        }}
       />
 
-      <ConfirmDialog
-        isOpen={Boolean(deleteTargetId)}
-        isLoading={isDeleting}
-        title="Hapus Jadwal Keberangkatan?"
-        description="Jadwal ini akan dihapus dari katalog pendaftaran jamaah."
-        confirmLabel="Ya, Hapus Jadwal"
-        cancelLabel="Batal"
-        variant="danger"
-        onConfirm={handleConfirmDelete}
-        onClose={() => setDeleteTargetId(null)}
+      <ConfirmDeleteScheduleModal
+        isOpen={isDeleteModalOpen}
+        schedule={selectedSchedule}
+        isDeleting={deleteMutation.isPending}
+        onClose={() => {
+          setIsDeleteModalOpen(false);
+          setSelectedSchedule(null);
+        }}
+        onConfirm={() => {
+          if (selectedSchedule?.id) deleteMutation.mutate(selectedSchedule.id);
+        }}
       />
     </div>
   );

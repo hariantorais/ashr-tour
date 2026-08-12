@@ -50,7 +50,7 @@ export type Database = {
           category: string
           content: string
           cover_image_url: string | null
-          created_at: string | null
+          created_at: string
           deleted_at: string | null
           excerpt: string
           id: string
@@ -58,14 +58,14 @@ export type Database = {
           published_at: string | null
           slug: string
           title: string
-          updated_at: string | null
+          updated_at: string
         }
         Insert: {
           author_name?: string | null
           category: string
           content: string
           cover_image_url?: string | null
-          created_at?: string | null
+          created_at?: string
           deleted_at?: string | null
           excerpt: string
           id?: string
@@ -73,14 +73,14 @@ export type Database = {
           published_at?: string | null
           slug: string
           title: string
-          updated_at?: string | null
+          updated_at?: string
         }
         Update: {
           author_name?: string | null
           category?: string
           content?: string
           cover_image_url?: string | null
-          created_at?: string | null
+          created_at?: string
           deleted_at?: string | null
           excerpt?: string
           id?: string
@@ -88,7 +88,7 @@ export type Database = {
           published_at?: string | null
           slug?: string
           title?: string
-          updated_at?: string | null
+          updated_at?: string
         }
         Relationships: []
       }
