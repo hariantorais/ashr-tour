@@ -1,5 +1,6 @@
 'use server';
 
+import { QuickRegistrationFormValues } from '@/app/admin/(dashboard)/jadwal/[id]/_components/FamilyMemberCard';
 import {
   scheduleSchema,
   type ScheduleFormValues,
@@ -11,6 +12,7 @@ import type {
   TablesInsert,
   TablesUpdate,
 } from '@/types/database.types';
+import { revalidatePath } from 'next/cache';
 
 export type ScheduleWithPackage = Pick<
   Tables<'schedules'>,
@@ -34,6 +36,29 @@ export type ScheduleWithPackage = Pick<
 };
 
 export type ScheduleItem = ScheduleWithPackage;
+
+// Type definisi khusus untuk hasil query join registrasi
+export type RegistrationQueryResult = Pick<
+  Tables<'registrations'>,
+  | 'id'
+  | 'registration_number'
+  | 'room_type'
+  | 'total_amount'
+  | 'payment_status'
+  | 'status'
+  | 'created_at'
+  | 'user_id'
+> & {
+  profiles: Pick<Tables<'profiles'>, 'full_name'> | null;
+  schedules: {
+    packages: Pick<Tables<'packages'>, 'title'> | null;
+  } | null;
+  jamaah: Array<Pick<Tables<'jamaah'>, 'id' | 'full_name' | 'gender'>>;
+};
+
+// ==========================================
+// BAGIAN 1: MANAJEMEN JADWAL (SCHEDULES)
+// ==========================================
 
 export async function getSchedulesAction(): Promise<ScheduleWithPackage[]> {
   const supabase = await createClient();
@@ -199,8 +224,6 @@ export async function deleteScheduleAction(id: string) {
   return { success: true, message: 'Jadwal keberangkatan berhasil dihapus.' };
 }
 
-// Tambahkan fungsi ini di src/lib/actions/schedule.actions.ts:
-
 export async function getScheduleByIdAction(
   id: string
 ): Promise<ScheduleWithPackage | null> {
@@ -240,4 +263,173 @@ export async function getScheduleByIdAction(
   }
 
   return JSON.parse(JSON.stringify(data)) as ScheduleWithPackage | null;
+}
+
+// ==========================================
+// BAGIAN 2: MANAJEMEN PENDAFTARAN & JAMAAH
+// ==========================================
+
+export async function getRegistrationsByScheduleAction(scheduleId: string) {
+  if (!scheduleId) return [];
+
+  const supabase = await createClient();
+
+  const { data, error } = await supabase
+    .from('registrations')
+    .select(
+      `
+      id,
+      registration_number,
+      room_type,
+      total_amount,
+      payment_status,
+      status,
+      created_at,
+      user_id,
+      profiles (
+        full_name
+      ),
+      schedules (
+        packages (
+          title
+        )
+      ),
+      jamaah (
+        id,
+        full_name,
+        gender
+      )
+    `
+    )
+    .eq('schedule_id', scheduleId)
+    .is('deleted_at', null)
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    console.error('Error fetching registrations:', error.message);
+    return [];
+  }
+
+  const rawData = (data || []) as unknown as RegistrationQueryResult[];
+
+  const formattedData = rawData.map((item) => ({
+    id: item.id,
+    registration_number: item.registration_number,
+    user_name:
+      item.profiles?.full_name ||
+      item.jamaah?.[0]?.full_name ||
+      'Jamaah (Input Manual)',
+    package_name: item.schedules?.packages?.title || '-',
+    room_type: item.room_type,
+    total_amount: item.total_amount || 0,
+    payment_status: item.payment_status,
+    status: item.status,
+    created_at: item.created_at,
+  }));
+
+  return JSON.parse(JSON.stringify(formattedData));
+}
+
+export async function createQuickRegistrationAction({
+  schedule_id,
+  room_type,
+  family_members,
+}: QuickRegistrationFormValues & { schedule_id: string }) {
+  if (!schedule_id || !family_members || family_members.length === 0) {
+    return {
+      success: false,
+      message: 'Data jamaah tidak boleh kosong.',
+    };
+  }
+
+  const adminSupabase = createAdminClient();
+
+  const { data: schedule, error: schedErr } = await adminSupabase
+    .from('schedules')
+    .select('price_quad, price_triple, price_double, remaining_quota')
+    .eq('id', schedule_id)
+    .single();
+
+  if (schedErr || !schedule) {
+    return {
+      success: false,
+      message: 'Jadwal keberangkatan tidak ditemukan.',
+    };
+  }
+
+  const memberCount = family_members.length;
+  if (schedule.remaining_quota < memberCount) {
+    return {
+      success: false,
+      message: `Kuota tidak mencukupi. Sisa kuota: ${schedule.remaining_quota} jamaah.`,
+    };
+  }
+
+  let pricePerPerson = schedule.price_quad;
+  if (room_type === 'triple' && schedule.price_triple) {
+    pricePerPerson = schedule.price_triple;
+  } else if (room_type === 'double' && schedule.price_double) {
+    pricePerPerson = schedule.price_double;
+  }
+  const totalAmount = pricePerPerson * memberCount;
+
+  const regNumber = `REG-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+  const insertRegistrationPayload: TablesInsert<'registrations'> = {
+    schedule_id,
+    registration_number: regNumber,
+    room_type,
+    total_amount: totalAmount,
+    payment_status: 'unpaid',
+    status: 'approved',
+  };
+
+  const { data: registration, error: regErr } = await adminSupabase
+    .from('registrations')
+    .insert(insertRegistrationPayload)
+    .select()
+    .single();
+
+  if (regErr || !registration) {
+    return {
+      success: false,
+      message: `Gagal membuat pendaftaran: ${regErr?.message}`,
+    };
+  }
+
+  const jamaahPayload: TablesInsert<'jamaah'>[] = family_members.map((m) => ({
+    registration_id: registration.id,
+    full_name: m.full_name,
+    nik_encrypted: m.identity_number,
+    phone_encrypted: m.phone_number,
+    email_encrypted: '-',
+    gender: m.gender,
+  }));
+
+  const { error: jamaahErr } = await adminSupabase
+    .from('jamaah')
+    .insert(jamaahPayload);
+
+  if (jamaahErr) {
+    return {
+      success: false,
+      message: `Gagal menyimpan data jamaah: ${jamaahErr.message}`,
+    };
+  }
+
+  await adminSupabase
+    .from('schedules')
+    .update({
+      remaining_quota: schedule.remaining_quota - memberCount,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', schedule_id);
+
+  revalidatePath(`/admin/jadwal/${schedule_id}`);
+
+  return {
+    success: true,
+    message: 'Data jamaah berhasil didaftarkan.',
+    data: registration,
+  };
 }

@@ -81,10 +81,16 @@ export default function AdminPendaftaranPage() {
 
   // 🔹 Mutation: Upsert Form (Tambah / Edit)
   const upsertMutation = useMutation({
-    mutationFn: (values: RegistrationFormValues) =>
-      editingRegistration
-        ? updateRegistrationAction(editingRegistration.id, values)
-        : createRegistrationByAdminAction(values),
+    mutationFn: async (values: RegistrationFormValues) => {
+      const res = editingRegistration
+        ? await updateRegistrationAction(editingRegistration.id, values)
+        : await createRegistrationByAdminAction(values);
+
+      return {
+        ...res,
+        message: res.message ?? '',
+      };
+    },
     onSuccess: (res) => {
       if (res.success) {
         queryClient.invalidateQueries({ queryKey: ['registrations'] });

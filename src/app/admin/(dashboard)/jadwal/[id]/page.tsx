@@ -20,9 +20,9 @@ import {
 import { GroupsTab } from './_components/GroupsTab';
 import { HotelFlightTab } from './_components/HotelFlightTab';
 import { ItineraryTab } from './_components/ItineraryTab';
-import QuickRegistrationModal, {
-  type QuickRegistrationFormValues,
-} from './_components/QuickRegistrationModal';
+
+import { QuickRegistrationFormValues } from './_components/FamilyMemberCard';
+import QuickRegistrationModal from './_components/QuickRegistrationModal';
 import RegistrationsTab, {
   type Registration,
 } from './_components/RegistrationsTab';

@@ -34,14 +34,14 @@ import {
   Filter,
   MoreHorizontal,
   Search,
+  UserPlus,
   XCircle,
 } from 'lucide-react';
 import { useState } from 'react';
 
-// Type Data Registrasi tanpa any
+// Type data registrasi yang dikembalikan oleh getRegistrationsByScheduleAction
 export interface Registration {
   id: string;
-  schedule?: ScheduleWithPackage;
   registration_number: string;
   user_name: string;
   package_name: string;
@@ -57,6 +57,7 @@ export interface RegistrationsTabProps {
   schedule?: ScheduleWithPackage;
   scheduleId?: string;
   bookedQuota?: number;
+  isFull?: boolean;
   onOpenRegModal?: () => void;
   onEditRegistration?: (registration: Registration) => void;
   onStatusChange?: (id: string, newStatus: string) => void;
@@ -64,10 +65,11 @@ export interface RegistrationsTabProps {
 }
 
 export default function RegistrationsTab({
-  data,
+  data = [],
   schedule,
   scheduleId,
   bookedQuota,
+  isFull = false,
   onOpenRegModal,
   onEditRegistration,
   onStatusChange,
@@ -76,14 +78,16 @@ export default function RegistrationsTab({
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
 
-  // Filter Data
+  // Filter data yang aman dari undefined
   const filteredData = data.filter((item) => {
+    const regNumber = item.registration_number || '';
+    const userName = item.user_name || '';
+    const packageName = item.package_name || '';
+
     const matchesSearch =
-      item.registration_number
-        ?.toLowerCase()
-        .includes(searchTerm.toLowerCase()) ||
-      item.user_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      item.package_name?.toLowerCase().includes(searchTerm.toLowerCase());
+      regNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      userName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      packageName.toLowerCase().includes(searchTerm.toLowerCase());
 
     const matchesStatus =
       statusFilter === 'all' || item.status === statusFilter;
@@ -160,13 +164,15 @@ export default function RegistrationsTab({
               Data Pendaftaran Jamaah
             </CardTitle>
             <p className="text-xs text-slate-500 mt-1">
-              Kelola dan verifikasi status pendaftaran paket umroh.
+              Kelola dan verifikasi status pendaftaran paket umroh. Total{' '}
+              <strong className="text-slate-800">{data.length}</strong>{' '}
+              pendaftaran.
             </p>
           </div>
 
-          {/* Filter & Search Bar */}
+          {/* Filter, Search Bar & Tombol Tambah Jamaah */}
           <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative w-full sm:w-64">
+            <div className="relative w-full sm:w-56">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
               <Input
                 placeholder="Cari No. Registrasi / Nama..."
@@ -180,11 +186,11 @@ export default function RegistrationsTab({
               value={statusFilter}
               onValueChange={(val) => setStatusFilter(val ?? 'all')}
             >
-              <SelectTrigger className="w-[140px] h-9 text-xs">
+              <SelectTrigger className="w-[130px] h-9 text-xs">
                 <Filter className="h-3.5 w-3.5 mr-1.5 text-slate-500" />
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent align="end">
                 <SelectItem value="all">Semua Status</SelectItem>
                 <SelectItem value="pending">Pending</SelectItem>
                 <SelectItem value="approved">Approved</SelectItem>
@@ -192,6 +198,18 @@ export default function RegistrationsTab({
                 <SelectItem value="cancelled">Cancelled</SelectItem>
               </SelectContent>
             </Select>
+
+            {/* Tombol Tambah Data Jamaah */}
+            {onOpenRegModal && (
+              <Button
+                disabled={isFull}
+                onClick={onOpenRegModal}
+                className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs h-9 gap-1.5 shadow-2xs shrink-0"
+              >
+                <UserPlus className="h-4 w-4" />
+                <span>+ Tambah Jamaah</span>
+              </Button>
+            )}
           </div>
         </div>
       </CardHeader>
@@ -205,7 +223,7 @@ export default function RegistrationsTab({
                   No. Registrasi
                 </TableHead>
                 <TableHead className="font-semibold text-slate-700">
-                  Pemohon / User
+                  Pemohon / Jamaah
                 </TableHead>
                 <TableHead className="font-semibold text-slate-700">
                   Paket & Kamar
@@ -252,7 +270,7 @@ export default function RegistrationsTab({
                       </span>
                     </TableCell>
                     <TableCell className="text-xs font-semibold text-slate-800">
-                      Rp {row.total_amount.toLocaleString('id-ID')}
+                      Rp {(row.total_amount || 0).toLocaleString('id-ID')}
                     </TableCell>
                     <TableCell>
                       {getPaymentStatusBadge(row.payment_status)}

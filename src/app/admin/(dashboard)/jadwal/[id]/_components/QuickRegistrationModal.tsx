@@ -1,5 +1,6 @@
 'use client';
 
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -8,7 +9,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import {
   Select,
   SelectContent,
@@ -16,22 +16,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Loader2, Plus, Trash2 } from 'lucide-react';
+import { Separator } from '@/components/ui/separator';
+import { BedDouble, Loader2, UserPlus, Users } from 'lucide-react';
 import { useState } from 'react';
 import { Controller, useFieldArray, useForm } from 'react-hook-form';
 
-export interface FamilyMemberInput {
-  full_name: string;
-  identity_number: string;
-  phone_number: string;
-  gender: 'male' | 'female';
-  relationship: 'head' | 'spouse' | 'child' | 'parent' | 'other';
-}
-
-export interface QuickRegistrationFormValues {
-  room_type: 'quad' | 'triple' | 'double';
-  family_members: FamilyMemberInput[];
-}
+// Import relatif dari folder _components yang sama di dalam [id]
+import {
+  FamilyMemberCard,
+  type QuickRegistrationFormValues,
+} from './FamilyMemberCard';
 
 interface QuickRegistrationModalProps {
   isOpen: boolean;
@@ -89,41 +83,56 @@ export default function QuickRegistrationModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-[700px] max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle className="text-lg font-bold text-slate-800">
-            Pendaftaran Cepat Jamaah
-          </DialogTitle>
-          {scheduleTitle && (
-            <p className="text-xs text-slate-500 mt-1">
-              Jadwal: <span className="font-semibold">{scheduleTitle}</span>
-            </p>
-          )}
+      <DialogContent className="sm:max-w-[720px] max-h-[88vh] overflow-y-auto p-6 rounded-2xl border-slate-200 shadow-xl">
+        {/* Modal Header */}
+        <DialogHeader className="space-y-1 pb-3 border-b border-slate-100">
+          <div className="flex items-center gap-2.5">
+            <div className="p-2.5 bg-amber-50 rounded-xl text-amber-600 shrink-0">
+              <UserPlus className="h-5 w-5" />
+            </div>
+            <div>
+              {/* 👈 Judul diperbarui agar kontekstual & profesional */}
+              <DialogTitle className="text-base font-extrabold text-slate-900 tracking-tight">
+                Tambah Data Jamaah
+              </DialogTitle>
+              {scheduleTitle && (
+                <p className="text-xs text-slate-500 font-medium mt-0.5">
+                  Jadwal Keberangkatan:{' '}
+                  <span className="font-bold text-slate-700">
+                    {scheduleTitle}
+                  </span>
+                </p>
+              )}
+            </div>
+          </div>
         </DialogHeader>
 
         <form
           onSubmit={handleSubmit(handleFormSubmit)}
-          className="space-y-6 py-2"
+          className="space-y-5 pt-2"
         >
-          {/* Tipe Kamar */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-700">
-              Pilihan Tipe Kamar
+          {/* Section 1: Pilihan Tipe Kamar */}
+          <div className="bg-slate-50/80 p-3.5 rounded-xl border border-slate-200/80 space-y-1.5 w-full">
+            <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+              <BedDouble className="h-4 w-4 text-amber-600" />
+              Pilihan Tipe Kamar <span className="text-rose-500">*</span>
             </label>
             <Controller
               control={control}
               name="room_type"
               render={({ field }) => (
                 <Select value={field.value} onValueChange={field.onChange}>
-                  <SelectTrigger className="h-9 text-xs">
+                  <SelectTrigger className="h-9.5 text-xs w-full bg-white font-semibold border-slate-200 shadow-2xs justify-between">
                     <SelectValue placeholder="Pilih Tipe Kamar" />
                   </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="quad">Quad (4 Orang / Kamar)</SelectItem>
-                    <SelectItem value="triple">
+                  <SelectContent className="w-full">
+                    <SelectItem value="quad" className="text-xs font-medium">
+                      Quad (4 Orang / Kamar)
+                    </SelectItem>
+                    <SelectItem value="triple" className="text-xs font-medium">
                       Triple (3 Orang / Kamar)
                     </SelectItem>
-                    <SelectItem value="double">
+                    <SelectItem value="double" className="text-xs font-medium">
                       Double (2 Orang / Kamar)
                     </SelectItem>
                   </SelectContent>
@@ -132,17 +141,27 @@ export default function QuickRegistrationModal({
             />
           </div>
 
-          {/* Anggota Keluarga / Jamaah */}
-          <div className="space-y-4">
-            <div className="flex items-center justify-between border-b pb-2">
-              <h4 className="text-sm font-semibold text-slate-800">
-                Data Jamaah ({fields.length} Orang)
-              </h4>
+          {/* Section 2: Data Jamaah */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between pt-1">
+              <div className="flex items-center gap-2">
+                <Users className="h-4 w-4 text-slate-500" />
+                <h4 className="text-xs font-extrabold text-slate-800 uppercase tracking-wider">
+                  Data Jamaah
+                </h4>
+                <Badge
+                  variant="secondary"
+                  className="text-[10px] font-bold px-2 py-0.5 bg-slate-100 text-slate-700"
+                >
+                  {fields.length} Orang
+                </Badge>
+              </div>
+
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                className="h-8 text-xs gap-1.5"
+                className="h-8 text-xs gap-1.5 border-slate-300 text-slate-700 bg-white hover:bg-slate-50 font-bold shadow-2xs"
                 onClick={() =>
                   append({
                     full_name: '',
@@ -153,175 +172,46 @@ export default function QuickRegistrationModal({
                   })
                 }
               >
-                <Plus className="h-3.5 w-3.5" />
-                Tambah Jamaah
+                <UserPlus className="h-3.5 w-3.5 text-amber-600" />
+                Tambah Baris Jamaah
               </Button>
             </div>
 
-            {fields.map((field, idx) => (
-              <div
-                key={field.id}
-                className="p-3 rounded-lg border border-slate-200 bg-slate-50/50 space-y-3 relative"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-amber-700">
-                    Jamaah #{idx + 1}
-                  </span>
-                  {fields.length > 1 && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 w-7 p-0 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
-                      onClick={() => remove(idx)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  )}
-                </div>
+            <Separator className="bg-slate-100" />
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {/* Nama Lengkap */}
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-slate-700">
-                      Nama Lengkap
-                    </label>
-                    <Input
-                      placeholder="Sesuai KTP/Paspor"
-                      className="h-9 text-xs"
-                      {...register(`family_members.${idx}.full_name`, {
-                        required: 'Nama wajib diisi',
-                      })}
-                    />
-                    {errors.family_members?.[idx]?.full_name?.message && (
-                      <p className="text-[10px] text-rose-500 mt-1">
-                        {errors.family_members[idx]?.full_name?.message}
-                      </p>
-                    )}
-                  </div>
-
-                  {/* NIK */}
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-slate-700">
-                      NIK KTP (16 Digit)
-                    </label>
-                    <Input
-                      placeholder="3201xxxxxxxxxxxx"
-                      maxLength={16}
-                      className="h-9 text-xs"
-                      {...register(`family_members.${idx}.identity_number`, {
-                        required: 'NIK wajib diisi',
-                        onChange: (e) => {
-                          e.target.value = e.target.value.replace(/\D/g, '');
-                        },
-                      })}
-                    />
-                    {errors.family_members?.[idx]?.identity_number?.message && (
-                      <p className="text-[10px] text-rose-500 mt-1">
-                        {errors.family_members[idx]?.identity_number?.message}
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {/* Nomor HP */}
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-slate-700">
-                      Nomor HP/WA
-                    </label>
-                    <Input
-                      placeholder="0812xxxxxxxx"
-                      maxLength={14}
-                      className="h-9 text-xs"
-                      {...register(`family_members.${idx}.phone_number`, {
-                        required: 'No. HP wajib diisi',
-                        onChange: (e) => {
-                          e.target.value = e.target.value.replace(/\D/g, '');
-                        },
-                      })}
-                    />
-                    {errors.family_members?.[idx]?.phone_number?.message && (
-                      <p className="text-[10px] text-rose-500 mt-1">
-                        {errors.family_members[idx]?.phone_number?.message}
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Jenis Kelamin */}
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-slate-700">
-                      Jenis Kelamin
-                    </label>
-                    <Controller
-                      control={control}
-                      name={`family_members.${idx}.gender`}
-                      render={({ field: selectField }) => (
-                        <Select
-                          value={selectField.value}
-                          onValueChange={selectField.onChange}
-                        >
-                          <SelectTrigger className="h-9 text-xs">
-                            <SelectValue placeholder="Pilih Jenis Kelamin" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="male">Laki-Laki</SelectItem>
-                            <SelectItem value="female">Perempuan</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      )}
-                    />
-                  </div>
-
-                  {/* Hubungan */}
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-slate-700">
-                      Hubungan
-                    </label>
-                    <Controller
-                      control={control}
-                      name={`family_members.${idx}.relationship`}
-                      render={({ field: selectField }) => (
-                        <Select
-                          value={selectField.value}
-                          onValueChange={selectField.onChange}
-                        >
-                          <SelectTrigger className="h-9 text-xs">
-                            <SelectValue placeholder="Pilih Hubungan" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="head">
-                              Kepala Keluarga
-                            </SelectItem>
-                            <SelectItem value="spouse">
-                              Suami / Istri
-                            </SelectItem>
-                            <SelectItem value="child">Anak</SelectItem>
-                            <SelectItem value="parent">Orang Tua</SelectItem>
-                            <SelectItem value="other">Lainnya</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      )}
-                    />
-                  </div>
-                </div>
-              </div>
-            ))}
+            {/* Loop Baris Jamaah */}
+            <div className="space-y-3">
+              {fields.map((field, idx) => (
+                <FamilyMemberCard
+                  key={field.id}
+                  index={idx}
+                  canRemove={fields.length > 1}
+                  onRemove={() => remove(idx)}
+                  control={control}
+                  register={register}
+                  errors={errors}
+                />
+              ))}
+            </div>
           </div>
 
-          <DialogFooter className="pt-2">
+          {/* Footer Modal Action Buttons */}
+          <DialogFooter className="pt-3 border-t border-slate-100 gap-2">
             <Button
               type="button"
               variant="outline"
               onClick={onClose}
               disabled={isSubmitting}
+              className="text-xs font-bold h-9"
             >
               Batal
             </Button>
-            <Button type="submit" disabled={isSubmitting}>
-              {isSubmitting && (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              )}
+            <Button
+              type="submit"
+              disabled={isSubmitting}
+              className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs h-9 gap-2 shadow-2xs"
+            >
+              {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
               Proses Pendaftaran
             </Button>
           </DialogFooter>
