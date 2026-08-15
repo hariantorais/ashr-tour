@@ -1,5 +1,5 @@
 -- ==============================================================================
--- 1. HELPER FUNCTIONS (Dengan SECURITY DEFINER untuk Mencegah Infinite Recursion)
+-- 1. HELPER FUNCTIONS (SECURITY DEFINER Mencegah Infinite Recursion)
 -- ==============================================================================
 
 CREATE OR REPLACE FUNCTION public.get_my_role()
@@ -50,7 +50,7 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE O
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO anon, authenticated, service_role;
 
 -- ==============================================================================
--- 3. ENABLE ROW LEVEL SECURITY (RLS)
+-- 3. ENABLE ROW LEVEL SECURITY (RLS) ON ALL 20 TABLES
 -- ==============================================================================
 
 ALTER TABLE public.agents ENABLE ROW LEVEL SECURITY;
@@ -88,46 +88,93 @@ BEGIN
 END $$;
 
 -- ==============================================================================
--- 5. PUBLIC POLICIES (Akses Anonim & Read-Only Umum)
+-- 5. PUBLIC POLICIES (Akses Anonim & Read-Only Katalog/Konten Publik)
 -- ==============================================================================
 
-CREATE POLICY "Public read published articles" ON public.articles FOR SELECT USING (is_published = TRUE AND deleted_at IS NULL);
-CREATE POLICY "Public read packages" ON public.packages FOR SELECT USING (deleted_at IS NULL);
-CREATE POLICY "Public read schedules" ON public.schedules FOR SELECT USING (deleted_at IS NULL);
-CREATE POLICY "Public read itineraries" ON public.itineraries FOR SELECT USING (TRUE);
-CREATE POLICY "Public read flights" ON public.flights FOR SELECT USING (deleted_at IS NULL);
-CREATE POLICY "Public read hotels" ON public.hotels FOR SELECT USING (deleted_at IS NULL);
+CREATE POLICY "Public read published articles" ON public.articles 
+  FOR SELECT USING (is_published = TRUE AND deleted_at IS NULL);
+
+CREATE POLICY "Public read packages" ON public.packages 
+  FOR SELECT USING (deleted_at IS NULL);
+
+CREATE POLICY "Public read schedules" ON public.schedules 
+  FOR SELECT USING (deleted_at IS NULL);
+
+CREATE POLICY "Public read itineraries" ON public.itineraries 
+  FOR SELECT USING (TRUE);
+
+CREATE POLICY "Public read flights" ON public.flights 
+  FOR SELECT USING (deleted_at IS NULL);
+
+CREATE POLICY "Public read hotels" ON public.hotels 
+  FOR SELECT USING (deleted_at IS NULL);
+
+-- Alur Pendaftaran Publik (Guest / Member Tanpa Auth)
+CREATE POLICY "Public insert registrations" ON public.registrations 
+  FOR INSERT WITH CHECK (TRUE);
+
+CREATE POLICY "Public insert jamaah" ON public.jamaah 
+  FOR INSERT WITH CHECK (TRUE);
+
+CREATE POLICY "Public insert emergency_contacts" ON public.emergency_contacts 
+  FOR INSERT WITH CHECK (TRUE);
+
+CREATE POLICY "Public insert payments" ON public.payments 
+  FOR INSERT WITH CHECK (TRUE);
 
 -- ==============================================================================
--- 6. USER POLICIES (Akses Pengguna Terautentikasi terhadap Data Miliknya)
+-- 6. USER / MEMBER POLICIES (Akses Terautentikasi terhadap Data Milik Sendiri)
 -- ==============================================================================
 
 -- Profile User
-CREATE POLICY "User read own profile" ON public.profiles FOR SELECT USING (auth.uid() = id);
-CREATE POLICY "User update own profile" ON public.profiles FOR UPDATE USING (auth.uid() = id) WITH CHECK (auth.uid() = id);
+CREATE POLICY "User read own profile" ON public.profiles 
+  FOR SELECT USING (auth.uid() = id);
+
+CREATE POLICY "User update own profile" ON public.profiles 
+  FOR UPDATE USING (auth.uid() = id) WITH CHECK (auth.uid() = id);
 
 -- Registrations User
-CREATE POLICY "User read own registrations" ON public.registrations FOR SELECT USING (auth.uid() = user_id AND deleted_at IS NULL);
-CREATE POLICY "User insert own registrations" ON public.registrations FOR INSERT WITH CHECK (auth.uid() = user_id);
+CREATE POLICY "User read own registrations" ON public.registrations 
+  FOR SELECT USING (auth.uid() = user_id AND deleted_at IS NULL);
 
 -- Jamaah User
-CREATE POLICY "User read own jamaah" ON public.jamaah FOR SELECT USING (
-  EXISTS (SELECT 1 FROM public.registrations r WHERE r.id = jamaah.registration_id AND r.user_id = auth.uid()) AND deleted_at IS NULL
-);
+CREATE POLICY "User read own jamaah" ON public.jamaah 
+  FOR SELECT USING (
+    EXISTS (
+      SELECT 1 FROM public.registrations r 
+      WHERE r.id = jamaah.registration_id AND r.user_id = auth.uid()
+    ) AND deleted_at IS NULL
+  );
+
+-- Emergency Contacts User
+CREATE POLICY "User read own emergency contacts" ON public.emergency_contacts 
+  FOR SELECT USING (
+    EXISTS (
+      SELECT 1 FROM public.jamaah j
+      JOIN public.registrations r ON r.id = j.registration_id
+      WHERE j.id = emergency_contacts.jamaah_id AND r.user_id = auth.uid()
+    ) AND deleted_at IS NULL
+  );
 
 -- Payments User
-CREATE POLICY "User read own payments" ON public.payments FOR SELECT USING (
-  EXISTS (SELECT 1 FROM public.registrations r WHERE r.id = payments.registration_id AND r.user_id = auth.uid()) AND deleted_at IS NULL
-);
+CREATE POLICY "User read own payments" ON public.payments 
+  FOR SELECT USING (
+    EXISTS (
+      SELECT 1 FROM public.registrations r 
+      WHERE r.id = payments.registration_id AND r.user_id = auth.uid()
+    ) AND deleted_at IS NULL
+  );
 
 -- ==============================================================================
--- 7. STAFF POLICIES (Akses Read-Only untuk Role Operator/Staff)
+-- 7. OPERATOR / STAFF POLICIES (Read All & Limited Update Operasional)
 -- ==============================================================================
 
+-- Read access untuk semua entitas operasional
 CREATE POLICY "Staff read profiles" ON public.profiles FOR SELECT USING (public.is_staff());
 CREATE POLICY "Staff read agents" ON public.agents FOR SELECT USING (public.is_staff());
 CREATE POLICY "Staff read registrations" ON public.registrations FOR SELECT USING (public.is_staff());
 CREATE POLICY "Staff read jamaah" ON public.jamaah FOR SELECT USING (public.is_staff());
+CREATE POLICY "Staff read emergency_contacts" ON public.emergency_contacts FOR SELECT USING (public.is_staff());
 CREATE POLICY "Staff read groups" ON public.groups FOR SELECT USING (public.is_staff());
 CREATE POLICY "Staff read group_jamaah" ON public.group_jamaah FOR SELECT USING (public.is_staff());
 CREATE POLICY "Staff read payments" ON public.payments FOR SELECT USING (public.is_staff());
@@ -135,9 +182,19 @@ CREATE POLICY "Staff read visas" ON public.visas FOR SELECT USING (public.is_sta
 CREATE POLICY "Staff read room_allocations" ON public.room_allocations FOR SELECT USING (public.is_staff());
 CREATE POLICY "Staff read manasik" ON public.manasik_sessions FOR SELECT USING (public.is_staff());
 CREATE POLICY "Staff read attendance" ON public.manasik_attendance FOR SELECT USING (public.is_staff());
+CREATE POLICY "Staff read referrals" ON public.referrals FOR SELECT USING (public.is_staff());
+
+-- Mutasi Operasional Khusus Operator (Pendaftaran, Verifikasi Bayar, Manifest, Rooming & Visa)
+CREATE POLICY "Staff update registrations" ON public.registrations FOR UPDATE USING (public.is_staff());
+CREATE POLICY "Staff manage jamaah ops" ON public.jamaah FOR UPDATE USING (public.is_staff());
+CREATE POLICY "Staff manage payments verif" ON public.payments FOR UPDATE USING (public.is_staff());
+CREATE POLICY "Staff manage group_jamaah ops" ON public.group_jamaah FOR ALL USING (public.is_staff());
+CREATE POLICY "Staff manage room_allocations ops" ON public.room_allocations FOR ALL USING (public.is_staff());
+CREATE POLICY "Staff manage visas ops" ON public.visas FOR ALL USING (public.is_staff());
+CREATE POLICY "Staff manage attendance ops" ON public.manasik_attendance FOR ALL USING (public.is_staff());
 
 -- ==============================================================================
--- 8. ADMIN POLICIES (Akses Full Control / ALL Management untuk Admin & Super Admin)
+-- 8. ADMIN & SUPER ADMIN POLICIES (Full Administrative Access / ALL)
 -- ==============================================================================
 
 CREATE POLICY "Admin manage agents" ON public.agents FOR ALL TO authenticated USING (public.is_admin_or_super()) WITH CHECK (public.is_admin_or_super());
