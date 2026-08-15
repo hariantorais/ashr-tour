@@ -5,9 +5,9 @@ import { createClient } from '@/lib/supabase/server';
 import {
   registrationSchema,
   type RegistrationFormValues,
-} from '@/schemas/registration.schema';
+} from '@/app/admin/(dashboard)/pendaftaran/_lib/registration.schema';
 import { revalidatePath } from 'next/cache';
-import { createAdminClient } from '../supabase/admin';
+import { createAdminClient } from '../../../../../lib/supabase/admin';
 
 export interface JamaahItemRelation {
   id: string;

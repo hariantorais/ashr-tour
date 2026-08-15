@@ -20,9 +20,9 @@ import {
   updateRegistrationAction,
   updateRegistrationStatusAction,
   type RegistrationItem,
-} from '@/lib/actions/registration.actions';
+} from '@/app/admin/(dashboard)/pendaftaran/_lib/registration.actions';
 import { exportRegistrationsToExcel } from '@/lib/excel/exportRegistrations';
-import { type RegistrationFormValues } from '@/schemas/registration.schema';
+import { type RegistrationFormValues } from '@/app/admin/(dashboard)/pendaftaran/_lib/registration.schema';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, Filter, Loader2, Plus, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';

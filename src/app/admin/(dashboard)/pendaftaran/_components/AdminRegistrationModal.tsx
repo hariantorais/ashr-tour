@@ -9,6 +9,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -17,17 +25,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import type { RegistrationItem } from '@/lib/actions/registration.actions';
 import { MONTH_NAMES } from '@/lib/constants/date.constants';
-import {
-  registrationSchema,
-  type RegistrationFormValues,
-} from '@/schemas/registration.schema';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery } from '@tanstack/react-query';
 import {
   AlertCircle,
   Calendar,
+  ChevronDown,
+  ChevronUp,
+  Filter,
   Loader2,
   Plus,
   Search,
@@ -37,13 +43,17 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Controller,
+  ControllerRenderProps,
   SubmitHandler,
   useFieldArray,
   useForm,
   useWatch,
-  type Resolver,
 } from 'react-hook-form';
+import type { RegistrationItem } from '../_lib/registration.actions';
+import {
+  registrationSchema,
+  type RegistrationFormValues,
+} from '../_lib/registration.schema';
 
 interface ScheduleOption {
   id: string;
@@ -72,8 +82,8 @@ export default function AdminRegistrationModal({
   onSubmit,
 }: AdminRegistrationModalProps) {
   const [generalError, setGeneralError] = useState<string | null>(null);
+  const [showFilter, setShowFilter] = useState(false);
 
-  // Inisialisasi Tahun & Bulan Filter
   const now = useMemo(() => new Date(), []);
   const currentYear = useMemo(() => now.getFullYear().toString(), [now]);
   const currentMonth = useMemo(
@@ -85,13 +95,11 @@ export default function AdminRegistrationModal({
   const [filterMonth, setFilterMonth] = useState<string>(currentMonth);
   const [searchSchedule, setSearchSchedule] = useState<string>('');
 
-  // Helper Nama Bulan
   const getMonthName = (monthCode: string) => {
     const monthIndex = parseInt(monthCode, 10) - 1;
     return MONTH_NAMES[monthIndex] || 'Bulan';
   };
 
-  // 1. Fetch Seluruh Jadwal Keberangkatan dengan React Query
   const { data: schedules = [], isLoading: loadingSchedules } = useQuery<
     ScheduleOption[]
   >({
@@ -103,17 +111,8 @@ export default function AdminRegistrationModal({
     enabled: isOpen,
   });
 
-  const {
-    register,
-    handleSubmit,
-    control,
-    reset,
-    setValue,
-    formState: { errors, isSubmitting },
-  } = useForm<RegistrationFormValues>({
-    resolver: zodResolver(
-      registrationSchema
-    ) as Resolver<RegistrationFormValues>,
+  const form = useForm<RegistrationFormValues>({
+    resolver: zodResolver(registrationSchema),
     defaultValues: {
       id: '',
       schedule_id: '',
@@ -135,14 +134,19 @@ export default function AdminRegistrationModal({
   });
 
   const { fields, append, remove } = useFieldArray({
-    control,
+    control: form.control,
     name: 'family_members',
   });
 
-  const selectedScheduleId = useWatch({ control, name: 'schedule_id' });
-  const selectedRoomType = useWatch({ control, name: 'room_type' });
+  const selectedScheduleId = useWatch({
+    control: form.control,
+    name: 'schedule_id',
+  });
+  const selectedRoomType = useWatch({
+    control: form.control,
+    name: 'room_type',
+  });
 
-  // Daftar tahun unik
   const availableYears = useMemo(() => {
     const yearsSet = new Set<string>();
     yearsSet.add(currentYear);
@@ -155,7 +159,6 @@ export default function AdminRegistrationModal({
     return Array.from(yearsSet).sort();
   }, [schedules, currentYear]);
 
-  // Filtering Jadwal Keberangkatan berdasarkan Filter Tahun, Bulan, & Keyword Cari
   const filteredSchedules = useMemo(() => {
     return schedules.filter((item) => {
       if (!item.departure_date) return false;
@@ -173,12 +176,30 @@ export default function AdminRegistrationModal({
     });
   }, [schedules, filterYear, filterMonth, searchSchedule]);
 
-  // Cari objek schedule yang aktif berdasarkan ID terpilih
   const selectedSchedule = useMemo(() => {
     return schedules.find((s) => String(s.id) === String(selectedScheduleId));
   }, [schedules, selectedScheduleId]);
 
-  // Synchronize Form State & Auto Adjust Filter ketika Modal Dibuka
+  // ✅ SOLUSI UTAMA: State synchronization during render (Tanpa Effect!)
+  const [prevDataId, setPrevDataId] = useState<string | null>(null);
+  const currentDataId = initialData?.id || null;
+
+  if (isOpen && currentDataId !== prevDataId) {
+    setPrevDataId(currentDataId);
+
+    if (initialData?.schedules?.departure_date) {
+      const depDate = new Date(initialData.schedules.departure_date);
+      setFilterYear(depDate.getFullYear().toString());
+      setFilterMonth((depDate.getMonth() + 1).toString().padStart(2, '0'));
+    } else {
+      setFilterYear(currentYear);
+      setFilterMonth(currentMonth);
+    }
+    setSearchSchedule('');
+    setShowFilter(false);
+  }
+
+  // Menyinkronkan nilai React Hook Form saat modal dibuka / data berganti
   useEffect(() => {
     if (!isOpen) return;
 
@@ -205,7 +226,7 @@ export default function AdminRegistrationModal({
               },
             ];
 
-      reset({
+      form.reset({
         id: initialData.id,
         schedule_id: initialData.schedule_id,
         room_type: initialData.room_type,
@@ -214,15 +235,8 @@ export default function AdminRegistrationModal({
         agent_id: initialData.agent_id || '',
         family_members: jamaahList,
       });
-
-      // Sesuaikan filter modal mengikuti tanggal dari data edit
-      if (initialData.schedules?.departure_date) {
-        const depDate = new Date(initialData.schedules.departure_date);
-        setFilterYear(depDate.getFullYear().toString());
-        setFilterMonth((depDate.getMonth() + 1).toString().padStart(2, '0'));
-      }
     } else {
-      reset({
+      form.reset({
         id: '',
         schedule_id: '',
         room_type: 'quad',
@@ -240,16 +254,18 @@ export default function AdminRegistrationModal({
           },
         ],
       });
-      setSearchSchedule('');
     }
-  }, [isOpen, initialData, reset]);
+  }, [isOpen, initialData, form]);
 
-  // Auto Select Jadwal pertama dari hasil filter saat periode filter berubah
+  // Auto Select Jadwal Pertama (Asynchronous setTimeout untuk mencegah warning)
   useEffect(() => {
     if (filteredSchedules.length > 0 && !selectedScheduleId) {
-      setValue('schedule_id', filteredSchedules[0].id);
+      const timer = setTimeout(() => {
+        form.setValue('schedule_id', filteredSchedules[0].id);
+      }, 0);
+      return () => clearTimeout(timer);
     }
-  }, [filteredSchedules, selectedScheduleId, setValue]);
+  }, [filteredSchedules, selectedScheduleId, form]);
 
   const calculatedTotalPrice = useMemo(() => {
     if (!selectedSchedule) return 0;
@@ -279,10 +295,16 @@ export default function AdminRegistrationModal({
     }
   };
 
+  const handleClose = () => {
+    setSearchSchedule('');
+    setShowFilter(false);
+    onClose();
+  };
+
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
+    <Dialog open={isOpen} onOpenChange={(open) => !open && handleClose()}>
+      <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto p-5">
+        <DialogHeader className="pb-1 border-b border-slate-100">
           <DialogTitle className="text-base font-bold text-slate-900">
             {initialData
               ? 'Edit Data Pendaftaran Keluarga'
@@ -295,350 +317,515 @@ export default function AdminRegistrationModal({
         </DialogHeader>
 
         {generalError && (
-          <div className="p-3 bg-rose-50 border border-rose-100 rounded-xl text-xs text-rose-600 font-medium flex items-center gap-2">
+          <div className="p-2.5 bg-rose-50 border border-rose-100 rounded-xl text-xs text-rose-600 font-medium flex items-center gap-2">
             <AlertCircle className="h-4 w-4 shrink-0 text-rose-500" />
             <span>{generalError}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit(onFormSubmit)} className="space-y-5 py-2">
-          {/* Card Filter Periode & Pemilihan Paket Keberangkatan */}
-          <div className="p-4 bg-amber-50/50 border border-amber-100 rounded-2xl space-y-3">
-            <label className="block text-xs font-bold text-slate-800 flex items-center gap-1.5">
-              <Calendar className="h-4 w-4 text-amber-600" /> Filter & Pilih
-              Paket Keberangkatan
-            </label>
-
-            {/* Controls Filter Modal (Tahun, Bulan, Search) */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-2 bg-white/80 border border-amber-200/60 rounded-xl">
-              {/* Select Tahun */}
-              <Select
-                value={filterYear}
-                onValueChange={(val) => {
-                  if (val) {
-                    setFilterYear(val);
-                    setValue('schedule_id', '');
-                  }
-                }}
-              >
-                <SelectTrigger className="h-8.5 text-xs font-bold bg-white border-slate-200">
-                  <SelectValue>{`Tahun ${filterYear}`}</SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {availableYears.map((yr) => (
-                    <SelectItem
-                      key={yr}
-                      value={yr}
-                      className="text-xs font-bold"
-                    >
-                      Tahun {yr}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-
-              {/* Select Bulan */}
-              <Select
-                value={filterMonth}
-                onValueChange={(val) => {
-                  if (val) {
-                    setFilterMonth(val);
-                    setValue('schedule_id', '');
-                  }
-                }}
-              >
-                <SelectTrigger className="h-8.5 text-xs font-bold bg-white border-slate-200">
-                  <SlidersHorizontal className="mr-1 h-3.5 w-3.5 text-amber-600" />
-                  <SelectValue>{getMonthName(filterMonth)}</SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {MONTH_NAMES.map((name: string, idx: number) => {
-                    const monthCode = (idx + 1).toString().padStart(2, '0');
-                    return (
-                      <SelectItem
-                        key={monthCode}
-                        value={monthCode}
-                        className="text-xs font-bold"
-                      >
-                        {name}
-                      </SelectItem>
-                    );
-                  })}
-                </SelectContent>
-              </Select>
-
-              {/* Input Search Kata Kunci Paket */}
-              <div className="relative">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
-                <Input
-                  type="text"
-                  placeholder="Cari paket..."
-                  value={searchSchedule}
-                  onChange={(e) => setSearchSchedule(e.target.value)}
-                  className="h-8.5 pl-8 text-xs bg-white"
-                />
-              </div>
-            </div>
-
-            {/* Dropdown Hasil Filter Jadwal */}
-            {loadingSchedules ? (
-              <div className="text-xs text-slate-400 flex items-center gap-2 py-1">
-                <Loader2 className="h-4 w-4 animate-spin" /> Memuat daftar
-                jadwal...
-              </div>
-            ) : filteredSchedules.length === 0 ? (
-              <div className="p-3 bg-amber-100/50 border border-amber-200/60 rounded-xl text-xs text-amber-900 font-medium">
-                Tidak ada keberangkatan paket pada {getMonthName(filterMonth)}{' '}
-                {filterYear}.
-              </div>
-            ) : (
-              <Controller
-                control={control}
-                name="schedule_id"
-                render={({ field }) => (
-                  <Select value={field.value} onValueChange={field.onChange}>
-                    <SelectTrigger className="w-full text-xs font-bold bg-white h-10">
-                      <SelectValue placeholder="-- Pilih Paket Keberangkatan --">
-                        {selectedSchedule
-                          ? `${selectedSchedule.packages?.title} - ${new Date(
-                              selectedSchedule.departure_date
-                            ).toLocaleDateString('id-ID', {
-                              day: 'numeric',
-                              month: 'short',
-                              year: 'numeric',
-                            })}`
-                          : undefined}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {filteredSchedules.map((s) => (
-                        <SelectItem
-                          key={s.id}
-                          value={s.id}
-                          className="text-xs font-medium"
-                        >
-                          {s.packages?.title} -{' '}
-                          {new Date(s.departure_date).toLocaleDateString(
-                            'id-ID',
-                            {
-                              day: 'numeric',
-                              month: 'short',
-                              year: 'numeric',
-                            }
-                          )}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-              />
-            )}
-
-            {/* Pilihan Tipe Kamar & Total Biaya */}
-            <div className="grid grid-cols-2 gap-3 pt-1">
-              <div className="space-y-1">
-                <label className="block text-[11px] font-bold text-slate-700">
-                  Tipe Kamar
+        <Form {...form}>
+          <form
+            onSubmit={form.handleSubmit(onFormSubmit)}
+            className="space-y-3.5"
+          >
+            {/* Section 1: Paket & Kamar */}
+            <div className="p-3.5 bg-amber-50/40 border border-amber-200/60 rounded-xl space-y-2.5">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                  <Calendar className="h-4 w-4 text-amber-600" /> Pilih Paket
+                  Keberangkatan
                 </label>
-                <Controller
-                  control={control}
-                  name="room_type"
-                  render={({ field }) => (
-                    <Select value={field.value} onValueChange={field.onChange}>
-                      <SelectTrigger className="w-full text-xs font-medium bg-white">
-                        <SelectValue />
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setShowFilter((prev) => !prev)}
+                  className="h-6 text-[11px] font-bold text-amber-700 hover:text-amber-800 hover:bg-amber-100/60 px-2 cursor-pointer gap-1"
+                >
+                  <Filter className="h-3 w-3" />
+                  {showFilter ? 'Sembunyikan Filter' : 'Filter'}
+                  {showFilter ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
+                </Button>
+              </div>
+
+              {/* Filter Collapsible - 3 Kolom Presisi & Rapi */}
+              {showFilter && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-0.5 animate-in fade-in duration-200">
+                  <div className="space-y-1">
+                    <FormLabel className="text-[11px] font-bold text-slate-700">
+                      Tahun
+                    </FormLabel>
+                    <Select
+                      value={filterYear}
+                      onValueChange={(val) => {
+                        if (val) {
+                          setFilterYear(val);
+                          form.setValue('schedule_id', '');
+                        }
+                      }}
+                    >
+                      <SelectTrigger className="w-full text-xs font-semibold bg-white border-slate-200 h-8.5">
+                        <SelectValue>{`Tahun ${filterYear}`}</SelectValue>
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="quad">Quad (4 Bed)</SelectItem>
-                        <SelectItem value="triple">Triple (3 Bed)</SelectItem>
-                        <SelectItem value="double">Double (2 Bed)</SelectItem>
+                        {availableYears.map((yr) => (
+                          <SelectItem
+                            key={yr}
+                            value={yr}
+                            className="text-xs font-bold"
+                          >
+                            Tahun {yr}
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
-                  )}
-                />
-              </div>
+                  </div>
 
-              <div className="space-y-1">
-                <label className="block text-[11px] font-bold text-slate-700">
-                  Total Biaya ({fields.length} Jamaah)
-                </label>
-                <Input
-                  type="text"
-                  readOnly
-                  value={new Intl.NumberFormat('id-ID', {
-                    style: 'currency',
-                    currency: 'IDR',
-                    maximumFractionDigits: 0,
-                  }).format(calculatedTotalPrice)}
-                  className="text-xs font-extrabold text-amber-700 bg-amber-100/50"
-                />
-              </div>
-            </div>
-          </div>
+                  <div className="space-y-1">
+                    <FormLabel className="text-[11px] font-bold text-slate-700">
+                      Bulan
+                    </FormLabel>
+                    <Select
+                      value={filterMonth}
+                      onValueChange={(val) => {
+                        if (val) {
+                          setFilterMonth(val);
+                          form.setValue('schedule_id', '');
+                        }
+                      }}
+                    >
+                      <SelectTrigger className="w-full text-xs font-semibold bg-white border-slate-200 h-8.5">
+                        <SlidersHorizontal className="mr-1.5 h-3 w-3 text-amber-600 shrink-0" />
+                        <SelectValue>{getMonthName(filterMonth)}</SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        {MONTH_NAMES.map((name: string, idx: number) => {
+                          const monthCode = (idx + 1)
+                            .toString()
+                            .padStart(2, '0');
+                          return (
+                            <SelectItem
+                              key={monthCode}
+                              value={monthCode}
+                              className="text-xs font-bold"
+                            >
+                              {name}
+                            </SelectItem>
+                          );
+                        })}
+                      </SelectContent>
+                    </Select>
+                  </div>
 
-          {/* Daftar Anggota Keluarga */}
-          <div className="space-y-4">
-            <div className="flex justify-between items-center border-b border-slate-100 pb-2">
-              <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                <User className="h-4 w-4 text-slate-500" /> Daftar Anggota
-                Keluarga / Jamaah ({fields.length})
-              </h3>
-              <Button
-                type="button"
-                size="sm"
-                onClick={() =>
-                  append({
-                    full_name: '',
-                    identity_number: '',
-                    phone_number: '',
-                    email: '',
-                    gender: 'male',
-                    relationship: 'spouse',
-                  })
-                }
-                className="bg-amber-500 hover:bg-amber-600 text-slate-950 text-[11px] font-bold h-8"
-              >
-                <Plus className="h-3.5 w-3.5 mr-1" /> Tambah Anggota
-              </Button>
-            </div>
+                  <div className="space-y-1">
+                    <FormLabel className="text-[11px] font-bold text-slate-700">
+                      Cari Paket
+                    </FormLabel>
+                    <div className="relative">
+                      <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
+                      <Input
+                        type="text"
+                        placeholder="Cari kata kunci..."
+                        value={searchSchedule}
+                        onChange={(e) => setSearchSchedule(e.target.value)}
+                        className="h-8.5 pl-8 text-xs bg-white border-slate-200 w-full"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
 
-            {fields.map((field, index) => (
-              <div
-                key={field.id}
-                className="p-4 bg-slate-50/60 border border-slate-200 rounded-2xl space-y-3 relative"
-              >
-                <div className="flex justify-between items-center border-b border-slate-200/60 pb-2">
-                  <span className="text-[11px] font-extrabold text-slate-700 flex items-center gap-2">
-                    <span className="w-5 h-5 rounded-full bg-slate-900 text-white flex items-center justify-center text-[10px]">
-                      {index + 1}
-                    </span>
-                    {index === 0
-                      ? 'Jamaah Utama (Penanggung Jawab)'
-                      : `Anggota Keluarga #${index + 1}`}
+              {/* Select Schedule */}
+              {loadingSchedules ? (
+                <div className="text-xs text-slate-400 flex items-center gap-2 py-1">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Memuat daftar
+                  jadwal...
+                </div>
+              ) : filteredSchedules.length === 0 ? (
+                <div className="p-2.5 bg-amber-100/60 border border-amber-200/80 rounded-lg text-xs text-amber-900 font-medium flex justify-between items-center">
+                  <span>
+                    Tidak ada keberangkatan paket pada{' '}
+                    {getMonthName(filterMonth)} {filterYear}.
                   </span>
-
-                  {index > 0 && (
+                  {!showFilter && (
                     <Button
                       type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => remove(index)}
-                      className="text-rose-500 hover:text-rose-700 hover:bg-rose-50 h-7 text-xs font-semibold"
+                      variant="link"
+                      onClick={() => setShowFilter(true)}
+                      className="h-auto p-0 text-amber-800 font-bold text-xs underline"
                     >
-                      <Trash2 className="h-3.5 w-3.5 mr-1" /> Hapus
+                      Ubah Filter
                     </Button>
                   )}
                 </div>
+              ) : (
+                <FormField
+                  control={form.control}
+                  name="schedule_id"
+                  render={({
+                    field,
+                  }: {
+                    field: ControllerRenderProps<
+                      RegistrationFormValues,
+                      'schedule_id'
+                    >;
+                  }) => (
+                    <FormItem>
+                      <FormControl>
+                        <Select
+                          value={field.value}
+                          onValueChange={field.onChange}
+                        >
+                          <SelectTrigger className="w-full text-xs font-bold bg-white h-9 border-slate-200">
+                            <SelectValue placeholder="-- Pilih Paket Keberangkatan --">
+                              {selectedSchedule
+                                ? `${selectedSchedule.packages?.title} - ${new Date(
+                                    selectedSchedule.departure_date
+                                  ).toLocaleDateString('id-ID', {
+                                    day: 'numeric',
+                                    month: 'short',
+                                    year: 'numeric',
+                                  })}`
+                                : undefined}
+                            </SelectValue>
+                          </SelectTrigger>
+                          <SelectContent>
+                            {filteredSchedules.map((s) => (
+                              <SelectItem
+                                key={s.id}
+                                value={s.id}
+                                className="text-xs font-medium"
+                              >
+                                {s.packages?.title} -{' '}
+                                {new Date(s.departure_date).toLocaleDateString(
+                                  'id-ID',
+                                  {
+                                    day: 'numeric',
+                                    month: 'short',
+                                    year: 'numeric',
+                                  }
+                                )}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </FormControl>
+                      <FormMessage className="text-[10px]" />
+                    </FormItem>
+                  )}
+                />
+              )}
 
-                <div className="space-y-3">
-                  <div className="space-y-1">
-                    <label className="block text-[11px] font-semibold text-slate-700">
-                      Nama Lengkap (Sesuai KTP)
-                    </label>
-                    <Input
-                      placeholder="Contoh: Ahmad Fulan"
-                      className="text-xs bg-white"
-                      {...register(`family_members.${index}.full_name`)}
-                    />
-                    {errors.family_members?.[index]?.full_name && (
-                      <p className="text-[10px] text-rose-500">
-                        {errors.family_members[index]?.full_name?.message}
-                      </p>
-                    )}
-                  </div>
+              {/* Tipe Kamar & Total Biaya */}
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                <FormField
+                  control={form.control}
+                  name="room_type"
+                  render={({
+                    field,
+                  }: {
+                    field: ControllerRenderProps<
+                      RegistrationFormValues,
+                      'room_type'
+                    >;
+                  }) => (
+                    <FormItem className="space-y-1">
+                      <FormLabel className="text-[11px] font-bold text-slate-700">
+                        Tipe Kamar
+                      </FormLabel>
+                      <FormControl>
+                        <Select
+                          value={field.value}
+                          onValueChange={field.onChange}
+                        >
+                          <SelectTrigger className="w-full text-xs font-medium bg-white h-8.5 border-slate-200">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="quad">Quad (4 Bed)</SelectItem>
+                            <SelectItem value="triple">
+                              Triple (3 Bed)
+                            </SelectItem>
+                            <SelectItem value="double">
+                              Double (2 Bed)
+                            </SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </FormControl>
+                      <FormMessage className="text-[10px]" />
+                    </FormItem>
+                  )}
+                />
 
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <label className="block text-[11px] font-semibold text-slate-700">
-                        NIK (16 Digit)
-                      </label>
-                      <Input
-                        maxLength={16}
-                        placeholder="3201234567890001"
-                        className="text-xs bg-white"
-                        {...register(`family_members.${index}.identity_number`)}
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="block text-[11px] font-semibold text-slate-700">
-                        Nomor WhatsApp
-                      </label>
-                      <Input
-                        maxLength={14}
-                        placeholder="081234567890"
-                        className="text-xs bg-white"
-                        {...register(`family_members.${index}.phone_number`)}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <label className="block text-[11px] font-semibold text-slate-700">
-                        Jenis Kelamin
-                      </label>
-                      <Controller
-                        control={control}
-                        name={`family_members.${index}.gender`}
-                        render={({ field }) => (
-                          <Select
-                            value={field.value}
-                            onValueChange={field.onChange}
-                          >
-                            <SelectTrigger className="w-full text-xs font-medium bg-white">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="male">Laki-Laki</SelectItem>
-                              <SelectItem value="female">Perempuan</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        )}
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="block text-[11px] font-semibold text-slate-700">
-                        Email (Opsional)
-                      </label>
-                      <Input
-                        type="email"
-                        placeholder="ahmad@gmail.com"
-                        className="text-xs bg-white"
-                        {...register(`family_members.${index}.email`)}
-                      />
-                    </div>
-                  </div>
+                <div className="space-y-1">
+                  <FormLabel className="text-[11px] font-bold text-slate-700">
+                    Total Biaya ({fields.length} Jamaah)
+                  </FormLabel>
+                  <Input
+                    type="text"
+                    readOnly
+                    value={new Intl.NumberFormat('id-ID', {
+                      style: 'currency',
+                      currency: 'IDR',
+                      maximumFractionDigits: 0,
+                    }).format(calculatedTotalPrice)}
+                    className="text-xs font-extrabold text-amber-700 bg-amber-100/50 border-amber-200/60 h-8.5"
+                  />
                 </div>
               </div>
-            ))}
-          </div>
+            </div>
 
-          <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={isSubmitting}
-              onClick={onClose}
-              className="text-xs font-bold"
-            >
-              Batal
-            </Button>
-            <Button
-              type="submit"
-              disabled={isSubmitting}
-              className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs"
-            >
-              {isSubmitting && (
-                <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />
-              )}
-              {initialData
-                ? 'Simpan Perubahan'
-                : `Proses Pendaftaran (${fields.length} Orang)`}
-            </Button>
-          </div>
-        </form>
+            {/* Section 2: Anggota Keluarga / Jamaah */}
+            <div className="space-y-2.5">
+              <div className="flex justify-between items-center border-b border-slate-100 pb-1.5">
+                <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                  <User className="h-3.5 w-3.5 text-slate-500" /> Anggota Jamaah
+                  / Rombongan ({fields.length})
+                </h3>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() =>
+                    append({
+                      full_name: '',
+                      identity_number: '',
+                      phone_number: '',
+                      email: '',
+                      gender: 'male',
+                      relationship: 'spouse',
+                    })
+                  }
+                  className="bg-amber-500 hover:bg-amber-600 text-slate-950 text-[11px] font-bold h-7 px-2.5 cursor-pointer"
+                >
+                  <Plus className="h-3 w-3 mr-1" /> Tambah Anggota
+                </Button>
+              </div>
+
+              <div className="space-y-2.5">
+                {fields.map((field, index) => (
+                  <div
+                    key={field.id}
+                    className="p-3 bg-slate-50/60 border border-slate-200 rounded-xl space-y-2 relative"
+                  >
+                    <div className="flex justify-between items-center border-b border-slate-200/60 pb-1.5">
+                      <span className="text-[11px] font-extrabold text-slate-700 flex items-center gap-1.5">
+                        <span className="w-4 h-4 rounded-full bg-slate-900 text-white flex items-center justify-center text-[9px]">
+                          {index + 1}
+                        </span>
+                        {index === 0
+                          ? 'Jamaah Utama (Penanggung Jawab)'
+                          : `Anggota Keluarga #${index + 1}`}
+                      </span>
+
+                      {index > 0 && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => remove(index)}
+                          className="text-rose-500 hover:text-rose-700 hover:bg-rose-50 h-6 px-1.5 text-[10px] font-semibold cursor-pointer"
+                        >
+                          <Trash2 className="h-3 w-3 mr-1" /> Hapus
+                        </Button>
+                      )}
+                    </div>
+
+                    <div className="space-y-2">
+                      {/* Nama Lengkap */}
+                      <FormField
+                        control={form.control}
+                        name={`family_members.${index}.full_name`}
+                        render={({
+                          field,
+                        }: {
+                          field: ControllerRenderProps<
+                            RegistrationFormValues,
+                            `family_members.${number}.full_name`
+                          >;
+                        }) => (
+                          <FormItem className="space-y-1">
+                            <FormLabel className="text-[10px] font-bold text-slate-600 uppercase">
+                              Nama Lengkap (KTP)
+                            </FormLabel>
+                            <FormControl>
+                              <Input
+                                placeholder="Contoh: Ahmad Fulan"
+                                className="text-xs bg-white h-8"
+                                {...field}
+                              />
+                            </FormControl>
+                            <FormMessage className="text-[10px]" />
+                          </FormItem>
+                        )}
+                      />
+
+                      <div className="grid grid-cols-2 gap-2">
+                        {/* NIK */}
+                        <FormField
+                          control={form.control}
+                          name={`family_members.${index}.identity_number`}
+                          render={({
+                            field,
+                          }: {
+                            field: ControllerRenderProps<
+                              RegistrationFormValues,
+                              `family_members.${number}.identity_number`
+                            >;
+                          }) => (
+                            <FormItem className="space-y-1">
+                              <FormLabel className="text-[10px] font-bold text-slate-600 uppercase">
+                                NIK (16 Digit)
+                              </FormLabel>
+                              <FormControl>
+                                <Input
+                                  maxLength={16}
+                                  placeholder="3201234567890001"
+                                  className="text-xs bg-white h-8"
+                                  {...field}
+                                />
+                              </FormControl>
+                              <FormMessage className="text-[10px]" />
+                            </FormItem>
+                          )}
+                        />
+
+                        {/* WhatsApp */}
+                        <FormField
+                          control={form.control}
+                          name={`family_members.${index}.phone_number`}
+                          render={({
+                            field,
+                          }: {
+                            field: ControllerRenderProps<
+                              RegistrationFormValues,
+                              `family_members.${number}.phone_number`
+                            >;
+                          }) => (
+                            <FormItem className="space-y-1">
+                              <FormLabel className="text-[10px] font-bold text-slate-600 uppercase">
+                                No. WhatsApp
+                              </FormLabel>
+                              <FormControl>
+                                <Input
+                                  maxLength={14}
+                                  placeholder="081234567890"
+                                  className="text-xs bg-white h-8"
+                                  {...field}
+                                />
+                              </FormControl>
+                              <FormMessage className="text-[10px]" />
+                            </FormItem>
+                          )}
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        {/* Jenis Kelamin */}
+                        <FormField
+                          control={form.control}
+                          name={`family_members.${index}.gender`}
+                          render={({
+                            field,
+                          }: {
+                            field: ControllerRenderProps<
+                              RegistrationFormValues,
+                              `family_members.${number}.gender`
+                            >;
+                          }) => (
+                            <FormItem className="space-y-1">
+                              <FormLabel className="text-[10px] font-bold text-slate-600 uppercase">
+                                Jenis Kelamin
+                              </FormLabel>
+                              <FormControl>
+                                <Select
+                                  value={field.value}
+                                  onValueChange={field.onChange}
+                                >
+                                  <SelectTrigger className="w-full text-xs font-medium bg-white h-8">
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="male">
+                                      Laki-Laki
+                                    </SelectItem>
+                                    <SelectItem value="female">
+                                      Perempuan
+                                    </SelectItem>
+                                  </SelectContent>
+                                </Select>
+                              </FormControl>
+                              <FormMessage className="text-[10px]" />
+                            </FormItem>
+                          )}
+                        />
+
+                        {/* Email */}
+                        <FormField
+                          control={form.control}
+                          name={`family_members.${index}.email`}
+                          render={({
+                            field,
+                          }: {
+                            field: ControllerRenderProps<
+                              RegistrationFormValues,
+                              `family_members.${number}.email`
+                            >;
+                          }) => (
+                            <FormItem className="space-y-1">
+                              <FormLabel className="text-[10px] font-bold text-slate-600 uppercase">
+                                Email (Opsional)
+                              </FormLabel>
+                              <FormControl>
+                                <Input
+                                  type="email"
+                                  placeholder="ahmad@gmail.com"
+                                  className="text-xs bg-white h-8"
+                                  {...field}
+                                  value={field.value ?? ''}
+                                />
+                              </FormControl>
+                              <FormMessage className="text-[10px]" />
+                            </FormItem>
+                          )}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Footer Actions */}
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={form.formState.isSubmitting}
+                onClick={handleClose}
+                className="text-xs font-bold h-8 cursor-pointer"
+              >
+                Batal
+              </Button>
+              <Button
+                type="submit"
+                disabled={form.formState.isSubmitting}
+                className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs h-8 cursor-pointer"
+              >
+                {form.formState.isSubmitting && (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />
+                )}
+                {initialData
+                  ? 'Simpan Perubahan'
+                  : `Proses Pendaftaran (${fields.length} Orang)`}
+              </Button>
+            </div>
+          </form>
+        </Form>
       </DialogContent>
     </Dialog>
   );

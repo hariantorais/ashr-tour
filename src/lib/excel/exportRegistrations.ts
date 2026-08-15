@@ -1,4 +1,4 @@
-import type { RegistrationItem } from '@/lib/actions/registration.actions';
+import type { RegistrationItem } from '@/app/admin/(dashboard)/pendaftaran/_lib/registration.actions';
 import * as XLSX from 'xlsx';
 
 export function exportRegistrationsToExcel(data: RegistrationItem[]) {

@@ -1,10 +1,10 @@
 'use server';
 
-import { createClient } from '@/lib/supabase/server';
 import {
   registrationSchema,
   type RegistrationFormInput,
-} from '@/schemas/registration.schema';
+} from '@/app/admin/(dashboard)/pendaftaran/_lib/registration.schema';
+import { createClient } from '@/lib/supabase/server';
 
 export async function submitPublicRegistrationAction(
   input: RegistrationFormInput

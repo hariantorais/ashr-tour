@@ -1,5 +1,6 @@
 'use client';
 
+import type { RegistrationItem } from '@/app/admin/(dashboard)/pendaftaran/_lib/registration.actions';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -17,7 +18,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import type { RegistrationItem } from '@/lib/actions/registration.actions';
 import { Calendar, Edit, Phone, Trash2, User, Users } from 'lucide-react';
 
 type RegistrationStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
