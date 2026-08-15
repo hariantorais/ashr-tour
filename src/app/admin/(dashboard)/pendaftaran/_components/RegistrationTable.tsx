@@ -1,6 +1,16 @@
 'use client';
 
 import type { RegistrationItem } from '@/app/admin/(dashboard)/pendaftaran/_lib/registration.actions';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -19,6 +29,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Calendar, Edit, Phone, Trash2, User, Users } from 'lucide-react';
+import { useMemo, useState } from 'react';
 
 type RegistrationStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
 
@@ -35,15 +46,29 @@ export default function RegistrationTable({
   onEdit,
   onDelete,
 }: RegistrationTableProps) {
-  if (data.length === 0) {
-    return (
-      <div className="bg-white p-12 text-center rounded-2xl border border-slate-200 text-slate-400 text-xs">
-        Belum ada data pendaftaran jamaah.
-      </div>
-    );
-  }
+  // State untuk Pop-up Edit Status
+  const [statusTarget, setStatusTarget] = useState<{
+    id: string;
+    currentStatus: RegistrationStatus;
+    newStatus: RegistrationStatus;
+    regNumber: string;
+  } | null>(null);
 
-  const getStatusBadgeVariant = (status: RegistrationStatus) => {
+  // State untuk Pop-up Hapus Data
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
+
+  // Memoize formatter untuk optimasi performa render
+  const currencyFormatter = useMemo(
+    () =>
+      new Intl.NumberFormat('id-ID', {
+        style: 'currency',
+        currency: 'IDR',
+        maximumFractionDigits: 0,
+      }),
+    []
+  );
+
+  const getStatusBadgeStyle = (status: RegistrationStatus) => {
     switch (status) {
       case 'approved':
         return 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100';
@@ -55,6 +80,41 @@ export default function RegistrationTable({
         return 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100';
     }
   };
+
+  const getStatusLabel = (status: RegistrationStatus) => {
+    switch (status) {
+      case 'approved':
+        return 'Disetujui';
+      case 'rejected':
+        return 'Ditolak';
+      case 'cancelled':
+        return 'Dibatalkan';
+      default:
+        return 'Pending';
+    }
+  };
+
+  const handleConfirmStatusChange = () => {
+    if (statusTarget) {
+      onUpdateStatus(statusTarget.id, statusTarget.newStatus);
+      setStatusTarget(null);
+    }
+  };
+
+  const handleConfirmDelete = () => {
+    if (deleteTargetId) {
+      onDelete(deleteTargetId);
+      setDeleteTargetId(null);
+    }
+  };
+
+  if (data.length === 0) {
+    return (
+      <div className="bg-white p-12 text-center rounded-2xl border border-slate-200 text-slate-400 text-xs">
+        Belum ada data pendaftaran jamaah.
+      </div>
+    );
+  }
 
   return (
     <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
@@ -164,23 +224,26 @@ export default function RegistrationTable({
 
                   {/* 4. Total Biaya */}
                   <TableCell className="px-4 py-3 font-extrabold text-slate-900">
-                    {new Intl.NumberFormat('id-ID', {
-                      style: 'currency',
-                      currency: 'IDR',
-                      maximumFractionDigits: 0,
-                    }).format(item.total_amount)}
+                    {currencyFormatter.format(item.total_amount)}
                   </TableCell>
 
-                  {/* 5. Status Pendaftaran */}
+                  {/* 5. Status Pendaftaran (Disesuaikan dengan Tipe Base UI: RegistrationStatus | null) */}
                   <TableCell className="px-4 py-3">
                     <Select
                       value={item.status}
-                      onValueChange={(val) =>
-                        onUpdateStatus(item.id, val as RegistrationStatus)
-                      }
+                      onValueChange={(val: RegistrationStatus | null) => {
+                        if (val && val !== item.status) {
+                          setStatusTarget({
+                            id: item.id,
+                            currentStatus: item.status as RegistrationStatus,
+                            newStatus: val,
+                            regNumber: item.registration_number,
+                          });
+                        }
+                      }}
                     >
                       <SelectTrigger
-                        className={`w-[120px] h-8 text-[11px] font-bold border rounded-lg ${getStatusBadgeVariant(
+                        className={`w-[120px] h-8 text-[11px] font-bold border rounded-lg cursor-pointer ${getStatusBadgeStyle(
                           item.status as RegistrationStatus
                         )}`}
                       >
@@ -202,19 +265,25 @@ export default function RegistrationTable({
                         variant="ghost"
                         size="icon"
                         onClick={() => onEdit(item)}
-                        className="h-8 w-8 text-slate-500 hover:text-amber-600 hover:bg-amber-50"
+                        className="h-8 w-8 text-slate-500 hover:text-amber-600 hover:bg-amber-50 cursor-pointer"
                         title="Edit Data"
                       >
                         <Edit className="h-4 w-4" />
+                        <span className="sr-only">
+                          Edit pendaftaran {item.registration_number}
+                        </span>
                       </Button>
                       <Button
                         variant="ghost"
                         size="icon"
-                        onClick={() => onDelete(item.id)}
-                        className="h-8 w-8 text-slate-500 hover:text-rose-600 hover:bg-rose-50"
+                        onClick={() => setDeleteTargetId(item.id)}
+                        className="h-8 w-8 text-slate-500 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
                         title="Hapus"
                       >
                         <Trash2 className="h-4 w-4" />
+                        <span className="sr-only">
+                          Hapus pendaftaran {item.registration_number}
+                        </span>
                       </Button>
                     </div>
                   </TableCell>
@@ -224,6 +293,67 @@ export default function RegistrationTable({
           </TableBody>
         </Table>
       </div>
+
+      {/* Pop-up Modal Konfirmasi Ubah Status */}
+      <AlertDialog
+        open={!!statusTarget}
+        onOpenChange={(open) => !open && setStatusTarget(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Konfirmasi Perubahan Status</AlertDialogTitle>
+            <AlertDialogDescription>
+              Apakah Anda yakin ingin mengubah status pendaftaran{' '}
+              <strong className="text-slate-900">
+                {statusTarget?.regNumber}
+              </strong>{' '}
+              dari{' '}
+              <span className="font-semibold text-amber-600">
+                {statusTarget ? getStatusLabel(statusTarget.currentStatus) : ''}
+              </span>{' '}
+              menjadi{' '}
+              <span className="font-semibold text-emerald-600">
+                {statusTarget ? getStatusLabel(statusTarget.newStatus) : ''}
+              </span>
+              ?
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Batal</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmStatusChange}
+              className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold"
+            >
+              Ya, Ubah Status
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Pop-up Modal Konfirmasi Hapus Data */}
+      <AlertDialog
+        open={!!deleteTargetId}
+        onOpenChange={(open) => !open && setDeleteTargetId(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Hapus Data Pendaftaran?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Tindakan ini tidak dapat dibatalkan. Data pendaftaran beserta
+              daftar anggota jamaah di dalamnya akan dihapus secara permanen.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Batal</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmDelete}
+              className="bg-rose-600 hover:bg-rose-700 text-white font-bold"
+            >
+              Hapus
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

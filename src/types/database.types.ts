@@ -138,7 +138,8 @@ export type Database = {
           deleted_at: string | null
           id: string
           jamaah_id: string
-          phone_number: string
+          phone_hash: string
+          phone_number_encrypted: string
           relationship: string
           updated_at: string
         }
@@ -148,7 +149,8 @@ export type Database = {
           deleted_at?: string | null
           id?: string
           jamaah_id: string
-          phone_number: string
+          phone_hash: string
+          phone_number_encrypted: string
           relationship: string
           updated_at?: string
         }
@@ -158,7 +160,8 @@ export type Database = {
           deleted_at?: string | null
           id?: string
           jamaah_id?: string
-          phone_number?: string
+          phone_hash?: string
+          phone_number_encrypted?: string
           relationship?: string
           updated_at?: string
         }
@@ -230,13 +233,6 @@ export type Database = {
             columns: ["group_id"]
             isOneToOne: false
             referencedRelation: "groups"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "group_jamaah_jamaah_id_fkey"
-            columns: ["jamaah_id"]
-            isOneToOne: false
-            referencedRelation: "jamaah"
             referencedColumns: ["id"]
           },
         ]
@@ -401,10 +397,10 @@ export type Database = {
       jamaah: {
         Row: {
           address: string | null
-          birth_date: string | null
+          birth_date: string
           created_at: string
           deleted_at: string | null
-          email_encrypted: string
+          email_encrypted: string | null
           emergency_contact_encrypted: string | null
           emergency_phone_encrypted: string | null
           full_name: string
@@ -413,20 +409,23 @@ export type Database = {
           kartu_keluarga_encrypted: string | null
           ktp_file_url: string | null
           nik_encrypted: string
+          nik_hash: string
           passport_expiry: string | null
           passport_file_url: string | null
+          passport_hash: string | null
           passport_number_encrypted: string | null
           phone_encrypted: string
           photo_file_url: string | null
           registration_id: string
+          relationship: string
           updated_at: string
         }
         Insert: {
           address?: string | null
-          birth_date?: string | null
+          birth_date?: string
           created_at?: string
           deleted_at?: string | null
-          email_encrypted: string
+          email_encrypted?: string | null
           emergency_contact_encrypted?: string | null
           emergency_phone_encrypted?: string | null
           full_name: string
@@ -435,20 +434,23 @@ export type Database = {
           kartu_keluarga_encrypted?: string | null
           ktp_file_url?: string | null
           nik_encrypted: string
+          nik_hash: string
           passport_expiry?: string | null
           passport_file_url?: string | null
+          passport_hash?: string | null
           passport_number_encrypted?: string | null
           phone_encrypted: string
           photo_file_url?: string | null
           registration_id: string
+          relationship?: string
           updated_at?: string
         }
         Update: {
           address?: string | null
-          birth_date?: string | null
+          birth_date?: string
           created_at?: string
           deleted_at?: string | null
-          email_encrypted?: string
+          email_encrypted?: string | null
           emergency_contact_encrypted?: string | null
           emergency_phone_encrypted?: string | null
           full_name?: string
@@ -457,12 +459,15 @@ export type Database = {
           kartu_keluarga_encrypted?: string | null
           ktp_file_url?: string | null
           nik_encrypted?: string
+          nik_hash?: string
           passport_expiry?: string | null
           passport_file_url?: string | null
+          passport_hash?: string | null
           passport_number_encrypted?: string | null
           phone_encrypted?: string
           photo_file_url?: string | null
           registration_id?: string
+          relationship?: string
           updated_at?: string
         }
         Relationships: [
@@ -510,13 +515,6 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
-          {
-            foreignKeyName: "manasik_attendance_jamaah_id_fkey"
-            columns: ["jamaah_id"]
-            isOneToOne: false
-            referencedRelation: "jamaah"
-            referencedColumns: ["id"]
-          },
           {
             foreignKeyName: "manasik_attendance_manasik_session_id_fkey"
             columns: ["manasik_session_id"]
@@ -867,13 +865,6 @@ export type Database = {
             referencedRelation: "groups"
             referencedColumns: ["id"]
           },
-          {
-            foreignKeyName: "room_allocations_jamaah_id_fkey"
-            columns: ["jamaah_id"]
-            isOneToOne: false
-            referencedRelation: "jamaah"
-            referencedColumns: ["id"]
-          },
         ]
       }
       schedules: {
@@ -883,6 +874,7 @@ export type Database = {
           departure_date: string
           ebrochure_url: string | null
           id: string
+          is_active: boolean
           package_id: string
           price_double: number | null
           price_quad: number
@@ -898,6 +890,7 @@ export type Database = {
           departure_date: string
           ebrochure_url?: string | null
           id?: string
+          is_active?: boolean
           package_id: string
           price_double?: number | null
           price_quad: number
@@ -913,6 +906,7 @@ export type Database = {
           departure_date?: string
           ebrochure_url?: string | null
           id?: string
+          is_active?: boolean
           package_id?: string
           price_double?: number | null
           price_quad?: number
@@ -963,15 +957,7 @@ export type Database = {
           updated_at?: string
           visa_number?: string | null
         }
-        Relationships: [
-          {
-            foreignKeyName: "visas_jamaah_id_fkey"
-            columns: ["jamaah_id"]
-            isOneToOne: false
-            referencedRelation: "jamaah"
-            referencedColumns: ["id"]
-          },
-        ]
+        Relationships: []
       }
     }
     Views: {

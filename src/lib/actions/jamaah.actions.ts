@@ -1,6 +1,6 @@
 'use server';
 
-import { decryptData, encryptData } from '@/lib/security/encryption';
+import { decryptData, encryptData } from '@/lib/crypto';
 import { createClient } from '@/lib/supabase/server';
 import type { JamaahFormValues } from '@/schemas/jamaah.schema';
 import { revalidatePath } from 'next/cache';

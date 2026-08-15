@@ -1,1 +1,1 @@
-export * from '../lib/security/encryption';
+export * from '../lib/crypto';

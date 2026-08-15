@@ -1,11 +1,12 @@
 'use server';
 
-import { decryptData, encryptData } from '@/lib/security/encryption';
-import { createClient } from '@/lib/supabase/server';
 import {
   registrationSchema,
   type RegistrationFormValues,
 } from '@/app/admin/(dashboard)/pendaftaran/_lib/registration.schema';
+import { decryptData, encryptData, generateHash } from '@/lib/crypto';
+import { createClient } from '@/lib/supabase/server';
+import { TablesInsert } from '@/types/database.types'; // Sesuaikan lokasi database.types.ts
 import { revalidatePath } from 'next/cache';
 import { createAdminClient } from '../../../../../lib/supabase/admin';
 
@@ -62,7 +63,7 @@ function safeDecrypt(encryptedText: string | null | undefined): string {
 }
 
 /**
- * 1. Mendaftar Jamaah Baru / Keluarga via Backoffice Admin (dengan Auto-Link NIK/Paspor)
+ * 1. Mendaftar Jamaah Baru / Keluarga via Backoffice Admin
  */
 export async function createRegistrationByAdminAction(
   input: RegistrationFormValues
@@ -77,7 +78,6 @@ export async function createRegistrationByAdminAction(
     };
   }
 
-  // Cek otentikasi user via server client biasa
   const authSupabase = await createClient();
   const {
     data: { user },
@@ -96,7 +96,7 @@ export async function createRegistrationByAdminAction(
 
   const regNumber = `REG-${new Date().getFullYear()}${String(new Date().getMonth() + 1).padStart(2, '0')}-${Math.floor(1000 + Math.random() * 9000)}`;
 
-  // A. Simpan ke Tabel Registrations via Admin Client
+  // Insert ke Tabel Registrations
   const { data: registration, error: regError } = await adminSupabase
     .from('registrations')
     .insert({
@@ -121,7 +121,6 @@ export async function createRegistrationByAdminAction(
     };
   }
 
-  // B. Olah jamaah: Array family_members ATAU single input
   let membersToInsert = data.family_members || [];
 
   if (membersToInsert.length === 0 && data.full_name) {
@@ -140,27 +139,31 @@ export async function createRegistrationByAdminAction(
     ];
   }
 
-  // C. Simpan / Auto-Link Jamaah ke Master Data via Admin Client
+  // Insert/Link Data Jamaah
   for (const member of membersToInsert) {
-    const rawNik = member.identity_number || '';
-    const rawPhone = member.phone_number || '';
-    const rawEmail = member.email || '';
-    const rawPassport = member.passport_number || '';
+    const rawNik = (member.identity_number || '').trim();
+    const rawPhone = (member.phone_number || '').trim();
+    const rawEmail = (member.email || '').trim();
+    const rawPassport = (member.passport_number || '').trim();
 
     const nikEncrypted = rawNik ? encryptData(rawNik) : '';
     const phoneEncrypted = rawPhone ? encryptData(rawPhone) : '';
-    const emailEncrypted =
-      rawEmail.trim() !== '' ? encryptData(rawEmail.trim()) : '';
+    const emailEncrypted = rawEmail !== '' ? encryptData(rawEmail) : '';
     const passportEncrypted =
-      rawPassport.trim() !== '' ? encryptData(rawPassport.trim()) : '';
+      rawPassport !== '' ? encryptData(rawPassport) : '';
+
+    // Generate Blind Index Hash untuk memuaskan NOT NULL constraint
+    const nikHash = generateHash(
+      rawNik || `GEN-${Date.now()}-${Math.random()}`
+    );
 
     let existingJamaahId: string | null = null;
 
-    if (rawNik) {
+    if (nikHash) {
       const { data: existNik } = await adminSupabase
         .from('jamaah')
         .select('id')
-        .eq('nik_encrypted', nikEncrypted)
+        .eq('nik_hash', nikHash)
         .maybeSingle();
 
       if (existNik) existingJamaahId = existNik.id;
@@ -176,13 +179,16 @@ export async function createRegistrationByAdminAction(
       if (existPassport) existingJamaahId = existPassport.id;
     }
 
-    const payload = {
+    // Payload dengan tipe bawaan Supabase
+    const payload: TablesInsert<'jamaah'> = {
       registration_id: registration.id,
       full_name: member.full_name,
       nik_encrypted: nikEncrypted,
+      nik_hash: nikHash, // ✅ Mengisi kolom NOT NULL
       phone_encrypted: phoneEncrypted,
-      email_encrypted: emailEncrypted,
+      email_encrypted: emailEncrypted || null,
       gender: member.gender === 'male' ? 'L' : 'P',
+      relationship: member.relationship || 'head',
       birth_date:
         member.birth_date && member.birth_date.trim() !== ''
           ? member.birth_date
@@ -223,7 +229,7 @@ export async function createRegistrationByAdminAction(
     }
   }
 
-  // D. Update Sisa Kuota di Tabel Schedules
+  // Update Kuota
   const { data: scheduleData } = await adminSupabase
     .from('schedules')
     .select('remaining_quota')
@@ -337,7 +343,6 @@ export async function updateRegistrationAction(
   const adminSupabase = createAdminClient();
   const data = parsed.data;
 
-  // A. Update data utama pendaftaran
   const { error: regError } = await adminSupabase
     .from('registrations')
     .update({
@@ -355,7 +360,6 @@ export async function updateRegistrationAction(
     };
   }
 
-  // B. Olah jamaah
   let membersToUpdate = data.family_members || [];
   if (membersToUpdate.length === 0 && data.full_name) {
     membersToUpdate = [
@@ -374,25 +378,28 @@ export async function updateRegistrationAction(
   }
 
   for (const member of membersToUpdate) {
-    const rawNik = member.identity_number || '';
-    const rawPhone = member.phone_number || '';
-    const rawEmail = member.email || '';
-    const rawPassport = member.passport_number || '';
+    const rawNik = (member.identity_number || '').trim();
+    const rawPhone = (member.phone_number || '').trim();
+    const rawEmail = (member.email || '').trim();
+    const rawPassport = (member.passport_number || '').trim();
 
     const nikEncrypted = rawNik ? encryptData(rawNik) : '';
     const phoneEncrypted = rawPhone ? encryptData(rawPhone) : '';
-    const emailEncrypted =
-      rawEmail.trim() !== '' ? encryptData(rawEmail.trim()) : '';
+    const emailEncrypted = rawEmail !== '' ? encryptData(rawEmail) : '';
     const passportEncrypted =
-      rawPassport.trim() !== '' ? encryptData(rawPassport.trim()) : '';
+      rawPassport !== '' ? encryptData(rawPassport) : '';
+
+    const nikHash = generateHash(
+      rawNik || `GEN-${Date.now()}-${Math.random()}`
+    );
 
     let existingJamaahId: string | null = null;
 
-    if (rawNik) {
+    if (nikHash) {
       const { data: existNik } = await adminSupabase
         .from('jamaah')
         .select('id')
-        .eq('nik_encrypted', nikEncrypted)
+        .eq('nik_hash', nikHash)
         .maybeSingle();
 
       if (existNik) existingJamaahId = existNik.id;
@@ -408,13 +415,15 @@ export async function updateRegistrationAction(
       if (existPassport) existingJamaahId = existPassport.id;
     }
 
-    const payload = {
+    const payload: TablesInsert<'jamaah'> = {
       registration_id: id,
       full_name: member.full_name,
       nik_encrypted: nikEncrypted,
+      nik_hash: nikHash,
       phone_encrypted: phoneEncrypted,
-      email_encrypted: emailEncrypted,
+      email_encrypted: emailEncrypted || null,
       gender: member.gender === 'male' ? 'L' : 'P',
+      relationship: member.relationship || 'head',
       birth_date:
         member.birth_date && member.birth_date.trim() !== ''
           ? member.birth_date
@@ -482,7 +491,6 @@ export async function deleteRegistrationAction(
   try {
     const adminSupabase = createAdminClient();
 
-    // 1. Ambil data pendaftaran & hitung jumlah jamaah yang akan dihapus
     const { data: reg, error: fetchError } = await adminSupabase
       .from('registrations')
       .select('schedule_id, jamaah(id)')
@@ -495,10 +503,8 @@ export async function deleteRegistrationAction(
 
     const jamaahCount = reg.jamaah?.length || 1;
 
-    // 2. Hapus data jamaah terkait
     await adminSupabase.from('jamaah').delete().eq('registration_id', id);
 
-    // 3. Hapus data pendaftaran utama
     const { error: regError } = await adminSupabase
       .from('registrations')
       .delete()
@@ -511,7 +517,6 @@ export async function deleteRegistrationAction(
       };
     }
 
-    // 4. 💡 KEMBALIKAN KUOTA JADWAL (Tambahkan kembali remaining_quota)
     if (reg.schedule_id) {
       const { data: schedule } = await adminSupabase
         .from('schedules')

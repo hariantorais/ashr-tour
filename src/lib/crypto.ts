@@ -35,3 +35,12 @@ export function decryptData(text: string): string {
     return text; // Return original if decryption fails
   }
 }
+
+// 🔑 FUNGSI BARU: Untuk Mengisi Kolom nik_hash & phone_hash di Database
+export function generateHash(text: string): string {
+  if (!text) return '';
+  return crypto
+    .createHmac('sha256', ENCRYPTION_KEY)
+    .update(text.trim())
+    .digest('hex');
+}
