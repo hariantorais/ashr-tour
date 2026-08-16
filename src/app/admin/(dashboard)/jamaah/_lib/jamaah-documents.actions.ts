@@ -6,36 +6,13 @@ import { revalidatePath } from 'next/cache';
 export interface UploadDocumentResult {
   success: boolean;
   message: string;
-  fileUrl?: string;
+  filePath?: string;
 }
 
 export type DocumentType = 'ktp' | 'passport' | 'photo';
 
 /**
- * Helper ekstraksi path file di Storage dari URL Supabase
- */
-function extractStoragePath(
-  publicUrl: string | null | undefined
-): string | null {
-  if (!publicUrl) return null;
-  try {
-    // Buang query param seperti ?t=1234567
-    const cleanUrl = publicUrl.split('?')[0];
-    const urlObj = new URL(cleanUrl);
-
-    // Ambil path setelah /jamaah-documents/
-    const pathSegments = urlObj.pathname.split('/jamaah-documents/');
-    if (pathSegments.length > 1) {
-      return decodeURIComponent(pathSegments[1]);
-    }
-  } catch (e) {
-    console.error('Error parsing storage path:', e);
-  }
-  return null;
-}
-
-/**
- * Upload file dokumen ke Supabase Storage (Auto-replace & Auto-delete file lama)
+ * Upload file dokumen ke Supabase Private Storage
  */
 export async function uploadJamaahDocumentAction(
   jamaahId: string,
@@ -60,33 +37,36 @@ export async function uploadJamaahDocumentAction(
 
   const supabase = await createClient();
 
-  // 1. Ambil data URL lama untuk mengecek & menghapus file di Storage
+  // 1. Ambil data path lama
   const { data: currentJamaah } = await supabase
     .from('jamaah')
     .select('ktp_file_url, passport_file_url, photo_file_url')
     .eq('id', jamaahId)
     .single();
 
-  let oldUrl: string | null = null;
+  let oldPath: string | null = null;
   if (currentJamaah) {
-    if (docType === 'ktp') oldUrl = currentJamaah.ktp_file_url;
-    if (docType === 'passport') oldUrl = currentJamaah.passport_file_url;
-    if (docType === 'photo') oldUrl = currentJamaah.photo_file_url;
+    if (docType === 'ktp') oldPath = currentJamaah.ktp_file_url;
+    if (docType === 'passport') oldPath = currentJamaah.passport_file_url;
+    if (docType === 'photo') oldPath = currentJamaah.photo_file_url;
   }
 
-  // 2. Hapus file lama jika ada
-  const oldStoragePath = extractStoragePath(oldUrl);
-  if (oldStoragePath) {
-    await supabase.storage.from('jamaah-documents').remove([oldStoragePath]);
+  // 2. Hapus file lama di Storage jika ada
+  if (oldPath) {
+    // Ekstrak path murni jika data lama terlanjur menyimpan full URL
+    const cleanPath = oldPath.includes('jamaah-documents/')
+      ? oldPath.split('jamaah-documents/')[1].split('?')[0]
+      : oldPath;
+    await supabase.storage.from('jamaah-documents').remove([cleanPath]);
   }
 
-  // 3. Simpan file baru dengan nama terstruktur: jamaahId/docType_jamaahId.ext
+  // 3. Simpan file baru di Private Bucket
   const fileExt = file.name.split('.').pop() || 'png';
-  const fileName = `${jamaahId}/${docType}_${jamaahId}.${fileExt}`;
+  const filePath = `${jamaahId}/${docType}_${Date.now()}.${fileExt}`;
 
   const { error: uploadError } = await supabase.storage
     .from('jamaah-documents')
-    .upload(fileName, file, {
+    .upload(filePath, file, {
       upsert: true,
       contentType: file.type,
     });
@@ -99,21 +79,14 @@ export async function uploadJamaahDocumentAction(
     };
   }
 
-  // 4. Ambil URL Publik
-  const { data: publicUrlData } = supabase.storage
-    .from('jamaah-documents')
-    .getPublicUrl(fileName);
-
-  const fileUrl = `${publicUrlData.publicUrl}?t=${Date.now()}`;
-
-  // 5. Simpan URL di Database
+  // 4. Simpan Relative Storage Path ke Database (Bukan Public URL)
   const updatePayload: Record<string, string> = {
     updated_at: new Date().toISOString(),
   };
 
-  if (docType === 'ktp') updatePayload.ktp_file_url = fileUrl;
-  if (docType === 'passport') updatePayload.passport_file_url = fileUrl;
-  if (docType === 'photo') updatePayload.photo_file_url = fileUrl;
+  if (docType === 'ktp') updatePayload.ktp_file_url = filePath;
+  if (docType === 'passport') updatePayload.passport_file_url = filePath;
+  if (docType === 'photo') updatePayload.photo_file_url = filePath;
 
   const { error: dbError } = await supabase
     .from('jamaah')
@@ -123,7 +96,7 @@ export async function uploadJamaahDocumentAction(
   if (dbError) {
     return {
       success: false,
-      message: `Gagal menyimpan data URL dokumen: ${dbError.message}`,
+      message: `Gagal menyimpan path dokumen: ${dbError.message}`,
     };
   }
 
@@ -133,12 +106,12 @@ export async function uploadJamaahDocumentAction(
   return {
     success: true,
     message: `Dokumen ${docType.toUpperCase()} berhasil diperbarui.`,
-    fileUrl,
+    filePath,
   };
 }
 
 /**
- * Hapus dokumen dari Supabase Storage & kosongkan URL di DB
+ * Hapus dokumen dari Supabase Storage & kosongkan kolom di DB
  */
 export async function deleteJamaahDocumentAction(
   jamaahId: string,
@@ -146,35 +119,27 @@ export async function deleteJamaahDocumentAction(
 ): Promise<{ success: boolean; message: string }> {
   const supabase = await createClient();
 
-  // 1. Ambil data URL dokumen dari DB
   const { data: jamaahData } = await supabase
     .from('jamaah')
     .select('ktp_file_url, passport_file_url, photo_file_url')
     .eq('id', jamaahId)
     .single();
 
-  let targetUrl: string | null = null;
+  let targetPath: string | null = null;
   if (jamaahData) {
-    if (docType === 'ktp') targetUrl = jamaahData.ktp_file_url;
-    if (docType === 'passport') targetUrl = jamaahData.passport_file_url;
-    if (docType === 'photo') targetUrl = jamaahData.photo_file_url;
+    if (docType === 'ktp') targetPath = jamaahData.ktp_file_url;
+    if (docType === 'passport') targetPath = jamaahData.passport_file_url;
+    if (docType === 'photo') targetPath = jamaahData.photo_file_url;
   }
 
-  // 2. Ekstrak path file & hapus dari Storage
-  const storagePath = extractStoragePath(targetUrl);
+  if (targetPath) {
+    const cleanPath = targetPath.includes('jamaah-documents/')
+      ? targetPath.split('jamaah-documents/')[1].split('?')[0]
+      : targetPath;
 
-  if (storagePath) {
-    const { data: removeData, error: storageDeleteError } =
-      await supabase.storage.from('jamaah-documents').remove([storagePath]);
-
-    if (storageDeleteError) {
-      console.error('Error Storage Remove:', storageDeleteError.message);
-    } else {
-      console.log('File terhapus dari Storage:', removeData);
-    }
+    await supabase.storage.from('jamaah-documents').remove([cleanPath]);
   }
 
-  // 3. Kosongkan URL di database
   const updatePayload: Record<string, null | string> = {
     updated_at: new Date().toISOString(),
   };
@@ -202,4 +167,27 @@ export async function deleteJamaahDocumentAction(
     success: true,
     message: `Dokumen ${docType.toUpperCase()} berhasil dihapus.`,
   };
+}
+// Tambahkan di jamaah-documents.actions.ts
+export async function getDocumentSignedUrlAction(
+  filePath: string | null | undefined
+): Promise<string | null> {
+  if (!filePath) return null;
+
+  // Bersihkan path jika data lama terlanjur berisi full URL
+  const cleanPath = filePath.includes('jamaah-documents/')
+    ? filePath.split('jamaah-documents/')[1].split('?')[0]
+    : filePath;
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.storage
+    .from('jamaah-documents')
+    .createSignedUrl(cleanPath, 3600); // Masa berlaku 1 Jam
+
+  if (error) {
+    console.error('Error Signed URL:', error.message);
+    return null;
+  }
+
+  return data.signedUrl;
 }

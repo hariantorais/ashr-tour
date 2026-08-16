@@ -1,13 +1,30 @@
 'use client';
 
+import { useToast } from '@/hooks/use-toast';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useEffect } from 'react';
+import { useForm } from 'react-hook-form';
+
+import { type JamaahDetailItem } from '../_lib/jamaah.actions';
+import { jamaahSchema, type JamaahFormValues } from '../_lib/jamaah.schema';
+
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -17,34 +34,13 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Loader2 } from 'lucide-react';
-import { useState } from 'react';
-
-export interface JamaahFormData {
-  id?: string;
-  full_name: string;
-  nik: string;
-  identity_number?: string;
-  birth_date: string;
-  passport_number?: string;
-  passport_expiry?: string;
-  gender: 'L' | 'P';
-  phone: string;
-  email?: string;
-  address?: string;
-  emergency_contact?: string;
-  registration_id?: string | null;
-}
-
-export interface JamaahSubmitResponse {
-  success: boolean;
-  message: string;
-}
 
 interface JamaahFormModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (data: JamaahFormData) => Promise<JamaahSubmitResponse | void>;
-  initialData?: JamaahFormData | null;
+  onSubmit: (data: JamaahFormValues) => Promise<void>;
+  initialData?: JamaahDetailItem | null;
+  isLoading?: boolean;
 }
 
 export default function JamaahFormModal({
@@ -52,187 +48,314 @@ export default function JamaahFormModal({
   onClose,
   onSubmit,
   initialData,
+  isLoading = false,
 }: JamaahFormModalProps) {
-  const [formData, setFormData] = useState<JamaahFormData>({
-    full_name: initialData?.full_name || '',
-    nik: initialData?.nik || initialData?.identity_number || '',
-    identity_number: initialData?.identity_number || initialData?.nik || '',
-    birth_date: initialData?.birth_date || '',
-    passport_number: initialData?.passport_number || '',
-    passport_expiry: initialData?.passport_expiry || '',
-    gender: initialData?.gender || 'L',
-    phone: initialData?.phone || '',
-    email: initialData?.email || '',
-    address: initialData?.address || '',
-    emergency_contact: initialData?.emergency_contact || '',
+  const { toast } = useToast();
+
+  const form = useForm<JamaahFormValues>({
+    resolver: zodResolver(jamaahSchema),
+    defaultValues: {
+      id: '',
+      full_name: '',
+      nik: '',
+      birth_date: '',
+      passport_number: '',
+      passport_expiry: '',
+      gender: 'L',
+      phone: '',
+      email: '',
+      address: '',
+      emergency_contact: '',
+    },
   });
 
-  const [isLoading, setIsLoading] = useState(false);
+  useEffect(() => {
+    if (isOpen) {
+      if (initialData) {
+        form.reset({
+          id: initialData.id,
+          registration_id: initialData.registration_id || null,
+          full_name: initialData.full_name || '',
+          nik: initialData.nik || '',
+          birth_date: initialData.birth_date || '',
+          passport_number: initialData.passport_number || '',
+          passport_expiry: initialData.passport_expiry || '',
+          gender: (initialData.gender as 'L' | 'P') || 'L',
+          phone: initialData.phone || '',
+          email: initialData.email || '',
+          address: initialData.address || '',
+          emergency_contact: initialData.emergency_contact || '',
+        });
+      } else {
+        form.reset({
+          id: '',
+          registration_id: null,
+          full_name: '',
+          nik: '',
+          birth_date: '',
+          passport_number: '',
+          passport_expiry: '',
+          gender: 'L',
+          phone: '',
+          email: '',
+          address: '',
+          emergency_contact: '',
+        });
+      }
+    }
+  }, [isOpen, initialData, form]);
 
-  const handleChange = (field: keyof JamaahFormData, value: string) => {
-    setFormData((prev) => ({
-      ...prev,
-      [field]: value,
-    }));
+  const handleFormSubmit = async (values: JamaahFormValues) => {
+    // Jalankan submit parent tanpa menutup modal di sini
+    await onSubmit(values);
   };
 
-  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setIsLoading(true);
-    try {
-      await onSubmit(formData);
-      onClose();
-    } catch (error) {
-      console.error('Gagal menyimpan data jamaah:', error);
-    } finally {
-      setIsLoading(false);
-    }
+  const handleInvalidSubmit = (errors: unknown) => {
+    console.error('❌ Form Validation Error:', errors);
+    toast({
+      title: 'Validasi Form Gagal',
+      description: 'Mohon periksa kembali isian form yang belum sesuai.',
+      variant: 'destructive',
+    });
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
+    <Dialog
+      open={isOpen}
+      onOpenChange={(open) => {
+        // Mencegah modal tertutup saat proses submitting berlangsung
+        if (!open && !isLoading && !form.formState.isSubmitting) {
+          onClose();
+        }
+      }}
+    >
       <DialogContent className="sm:max-w-[500px]">
         <DialogHeader>
           <DialogTitle>
             {initialData ? 'Edit Data Jamaah' : 'Tambah Jamaah Baru'}
           </DialogTitle>
+          <DialogDescription className="text-xs text-slate-500">
+            Perbarui identitas fisik, paspor, dan kontak darurat jamaah.
+          </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4 py-2">
-          {/* Nama Lengkap */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-700">
-              Nama Lengkap (sesuai Paspor/KTP)
-            </label>
-            <Input
-              required
-              placeholder="Masukkan nama lengkap..."
-              value={formData.full_name}
-              onChange={(e) => handleChange('full_name', e.target.value)}
+        <Form {...form}>
+          <form
+            onSubmit={form.handleSubmit(handleFormSubmit, handleInvalidSubmit)}
+            className="space-y-3.5 py-1"
+          >
+            {/* Nama Lengkap */}
+            <FormField
+              control={form.control}
+              name="full_name"
+              render={({ field }) => (
+                <FormItem className="space-y-1">
+                  <FormLabel className="text-xs font-semibold text-slate-700">
+                    Nama Lengkap (sesuai Paspor/KTP)
+                  </FormLabel>
+                  <FormControl>
+                    <Input
+                      placeholder="Masukkan nama lengkap..."
+                      className="text-xs h-9"
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormMessage className="text-[10px]" />
+                </FormItem>
+              )}
             />
-          </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            {/* NIK */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-700">
-                NIK (KTP)
-              </label>
-              <Input
-                required
-                placeholder="3271..."
-                value={formData.nik}
-                onChange={(e) => handleChange('nik', e.target.value)}
+            <div className="grid grid-cols-2 gap-3">
+              {/* NIK */}
+              <FormField
+                control={form.control}
+                name="nik"
+                render={({ field }) => (
+                  <FormItem className="space-y-1">
+                    <FormLabel className="text-xs font-semibold text-slate-700">
+                      NIK (KTP)
+                    </FormLabel>
+                    <FormControl>
+                      <Input
+                        maxLength={16}
+                        placeholder="3271..."
+                        className="text-xs h-9 font-mono"
+                        {...field}
+                        onChange={(e) =>
+                          field.onChange(e.target.value.replace(/\D/g, ''))
+                        }
+                      />
+                    </FormControl>
+                    <FormMessage className="text-[10px]" />
+                  </FormItem>
+                )}
+              />
+
+              {/* Tanggal Lahir */}
+              <FormField
+                control={form.control}
+                name="birth_date"
+                render={({ field }) => (
+                  <FormItem className="space-y-1">
+                    <FormLabel className="text-xs font-semibold text-slate-700">
+                      Tanggal Lahir
+                    </FormLabel>
+                    <FormControl>
+                      <Input type="date" className="text-xs h-9" {...field} />
+                    </FormControl>
+                    <FormMessage className="text-[10px]" />
+                  </FormItem>
+                )}
               />
             </div>
 
-            {/* Tanggal Lahir */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-700">
-                Tanggal Lahir
-              </label>
-              <Input
-                type="date"
-                required
-                value={formData.birth_date}
-                onChange={(e) => handleChange('birth_date', e.target.value)}
+            <div className="grid grid-cols-2 gap-3">
+              {/* Paspor */}
+              <FormField
+                control={form.control}
+                name="passport_number"
+                render={({ field }) => (
+                  <FormItem className="space-y-1">
+                    <FormLabel className="text-xs font-semibold text-slate-700">
+                      No. Paspor (Opsional)
+                    </FormLabel>
+                    <FormControl>
+                      <Input
+                        placeholder="B1234567"
+                        className="text-xs h-9 uppercase font-mono"
+                        {...field}
+                        value={field.value || ''}
+                      />
+                    </FormControl>
+                    <FormMessage className="text-[10px]" />
+                  </FormItem>
+                )}
+              />
+
+              {/* Expired Paspor */}
+              <FormField
+                control={form.control}
+                name="passport_expiry"
+                render={({ field }) => (
+                  <FormItem className="space-y-1">
+                    <FormLabel className="text-xs font-semibold text-slate-700">
+                      Masa Berlaku Paspor
+                    </FormLabel>
+                    <FormControl>
+                      <Input
+                        type="date"
+                        className="text-xs h-9"
+                        {...field}
+                        value={field.value || ''}
+                      />
+                    </FormControl>
+                    <FormMessage className="text-[10px]" />
+                  </FormItem>
+                )}
               />
             </div>
-          </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            {/* Nomor Paspor */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-700">
-                No. Paspor (Opsional)
-              </label>
-              <Input
-                placeholder="B1234567"
-                value={formData.passport_number}
-                onChange={(e) =>
-                  handleChange('passport_number', e.target.value)
-                }
+            <div className="grid grid-cols-2 gap-3">
+              {/* Jenis Kelamin */}
+              <FormField
+                control={form.control}
+                name="gender"
+                render={({ field }) => (
+                  <FormItem className="space-y-1">
+                    <FormLabel className="text-xs font-semibold text-slate-700">
+                      Jenis Kelamin
+                    </FormLabel>
+                    <FormControl>
+                      <Select
+                        value={field.value}
+                        onValueChange={(val: 'L' | 'P' | null) => {
+                          if (val) field.onChange(val);
+                        }}
+                      >
+                        <SelectTrigger className="h-9 text-xs">
+                          <SelectValue placeholder="Pilih Jenis Kelamin" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="L">Laki-laki</SelectItem>
+                          <SelectItem value="P">Perempuan</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </FormControl>
+                    <FormMessage className="text-[10px]" />
+                  </FormItem>
+                )}
+              />
+
+              {/* Telepon */}
+              <FormField
+                control={form.control}
+                name="phone"
+                render={({ field }) => (
+                  <FormItem className="space-y-1">
+                    <FormLabel className="text-xs font-semibold text-slate-700">
+                      No. WhatsApp / HP
+                    </FormLabel>
+                    <FormControl>
+                      <Input
+                        placeholder="0812..."
+                        className="text-xs h-9 font-mono"
+                        {...field}
+                        onChange={(e) =>
+                          field.onChange(e.target.value.replace(/\D/g, ''))
+                        }
+                      />
+                    </FormControl>
+                    <FormMessage className="text-[10px]" />
+                  </FormItem>
+                )}
               />
             </div>
 
-            {/* Expired Paspor */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-700">
-                Masa Berlaku Paspor
-              </label>
-              <Input
-                type="date"
-                value={formData.passport_expiry}
-                onChange={(e) =>
-                  handleChange('passport_expiry', e.target.value)
-                }
-              />
-            </div>
-          </div>
+            {/* Alamat */}
+            <FormField
+              control={form.control}
+              name="address"
+              render={({ field }) => (
+                <FormItem className="space-y-1">
+                  <FormLabel className="text-xs font-semibold text-slate-700">
+                    Alamat Lengkap
+                  </FormLabel>
+                  <FormControl>
+                    <Input
+                      placeholder="Masukkan alamat tinggal..."
+                      className="text-xs h-9"
+                      {...field}
+                      value={field.value || ''}
+                    />
+                  </FormControl>
+                  <FormMessage className="text-[10px]" />
+                </FormItem>
+              )}
+            />
 
-          <div className="grid grid-cols-2 gap-3">
-            {/* Jenis Kelamin */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-700">
-                Jenis Kelamin
-              </label>
-              <Select
-                value={formData.gender}
-                onValueChange={(val) =>
-                  handleChange('gender', (val as 'L' | 'P') ?? 'L')
-                }
+            <DialogFooter className="pt-3">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={onClose}
+                disabled={isLoading || form.formState.isSubmitting}
+                className="h-8 text-xs font-semibold"
               >
-                <SelectTrigger className="h-9 text-xs">
-                  <SelectValue placeholder="Pilih Jenis Kelamin" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="L">Laki-laki</SelectItem>
-                  <SelectItem value="P">Perempuan</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            {/* Nomor Telepon / WA */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-700">
-                No. WhatsApp / HP
-              </label>
-              <Input
-                required
-                placeholder="0812..."
-                value={formData.phone}
-                onChange={(e) => handleChange('phone', e.target.value)}
-              />
-            </div>
-          </div>
-
-          {/* Alamat */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-700">
-              Alamat Lengkap
-            </label>
-            <Input
-              placeholder="Masukkan alamat tinggal..."
-              value={formData.address}
-              onChange={(e) => handleChange('address', e.target.value)}
-            />
-          </div>
-
-          <DialogFooter className="pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={onClose}
-              disabled={isLoading}
-            >
-              Batal
-            </Button>
-            <Button type="submit" disabled={isLoading}>
-              {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {initialData ? 'Simpan Perubahan' : 'Tambah Jamaah'}
-            </Button>
-          </DialogFooter>
-        </form>
+                Batal
+              </Button>
+              <Button
+                type="submit"
+                disabled={isLoading || form.formState.isSubmitting}
+                className="h-8 text-xs font-bold bg-amber-500 hover:bg-amber-600 text-slate-950"
+              >
+                {(isLoading || form.formState.isSubmitting) && (
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                )}
+                {initialData ? 'Simpan Perubahan' : 'Tambah Jamaah'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </Form>
       </DialogContent>
     </Dialog>
   );

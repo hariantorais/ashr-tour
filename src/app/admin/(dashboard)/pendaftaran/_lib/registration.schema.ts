@@ -1,5 +1,40 @@
 import { z } from 'zod';
 
+// Enum Status Registrasi (Sinkron 100% dengan PostgreSQL Database Enum)
+export const registrationStatusEnum = z.enum(
+  [
+    'draft',
+    'pending',
+    'approved',
+    'rejected',
+    'confirmed',
+    'paid',
+    'cancelled',
+    'expired',
+  ],
+  {
+    message: 'Status pendaftaran tidak valid',
+  }
+);
+
+// Enum Tipe Kamar
+export const roomTypeEnum = z.enum(['quad', 'triple', 'double'], {
+  message: 'Pilih tipe kamar yang valid',
+});
+
+// Enum Hubungan Keluarga
+export const familyRelationshipEnum = z.enum(
+  ['head', 'spouse', 'child', 'parent', 'other'],
+  {
+    message: 'Pilih hubungan keluarga',
+  }
+);
+
+// Enum Gender (Mendukung format DB 'L'/'P' serta UI 'male'/'female')
+export const genderEnum = z.enum(['L', 'P', 'male', 'female'], {
+  message: 'Pilih jenis kelamin',
+});
+
 export const familyMemberSchema = z.object({
   id: z.string().optional(),
 
@@ -23,13 +58,9 @@ export const familyMemberSchema = z.object({
     .nullable()
     .or(z.literal('')),
 
-  gender: z.enum(['male', 'female'], {
-    message: 'Pilih jenis kelamin',
-  }),
+  gender: genderEnum,
 
-  relationship: z.enum(['head', 'spouse', 'child', 'parent', 'other'], {
-    message: 'Pilih hubungan keluarga',
-  }),
+  relationship: familyRelationshipEnum,
 
   birth_date: z.string().optional().nullable(),
   passport_number: z.string().optional().nullable(),
@@ -50,24 +81,22 @@ export const registrationSchema = z
 
     agent_id: z.string().uuid().optional().nullable().or(z.literal('')),
 
-    room_type: z.enum(['quad', 'triple', 'double'], {
-      message: 'Pilih tipe kamar',
-    }),
+    room_type: roomTypeEnum,
 
     total_price: z.number().min(0, 'Total harga tidak boleh negatif'),
 
-    status: z
-      .enum(['pending', 'approved', 'rejected', 'cancelled'])
-      .default('pending'),
+    // Fully-supported registration status enum
+    status: registrationStatusEnum.default('pending'),
 
     quota: z.number().optional().nullable(),
     booked_count: z.number().optional().nullable(),
 
+    // Flat Jamaah Fields (Fallback untuk Single Registration)
     full_name: z.string().min(3).optional(),
     identity_number: z.string().length(16).optional(),
     phone_number: z.string().min(10).optional(),
     email: z.string().email().optional().nullable().or(z.literal('')),
-    gender: z.enum(['male', 'female']).optional(),
+    gender: genderEnum.optional(),
     nik: z.string().length(16).optional(),
     phone: z.string().min(10).optional(),
     birth_date: z.string().optional().nullable(),
@@ -85,6 +114,7 @@ export const registrationSchema = z
     const emailMap = new Map<string, number>();
 
     data.family_members.forEach((member, index) => {
+      // 1. Validasi Duplikasi NIK dalam 1 Form Pendaftaran
       if (member.identity_number) {
         const nik = member.identity_number.trim();
         if (nikMap.has(nik)) {
@@ -98,6 +128,7 @@ export const registrationSchema = z
         }
       }
 
+      // 2. Validasi Duplikasi Email dalam 1 Form Pendaftaran
       if (member.email && member.email.trim() !== '') {
         const email = member.email.trim().toLowerCase();
         if (emailMap.has(email)) {

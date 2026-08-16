@@ -1,13 +1,13 @@
 'use server';
 
-import { decryptData, encryptData } from '@/lib/crypto';
+import { decryptData, encryptData, generateHash } from '@/lib/crypto';
 import { createClient } from '@/lib/supabase/server';
-import type { JamaahFormValues } from '@/schemas/jamaah.schema';
 import { revalidatePath } from 'next/cache';
+import { jamaahSchema, type JamaahFormValues } from './jamaah.schema';
 
 export interface JamaahDetailItem {
   id: string;
-  registration_id: string;
+  registration_id?: string | null;
   full_name: string;
   nik: string;
   phone: string;
@@ -38,9 +38,6 @@ export interface JamaahDetailItem {
   } | null;
 }
 
-export type JamaahListItem = JamaahDetailItem;
-
-// Tipe Eksplisit untuk Query Relasi Raw Supabase (Menggantikan 'any')
 interface SupabasePackageRelation {
   title: string;
 }
@@ -58,7 +55,7 @@ interface SupabaseRegistrationRelation {
 
 interface SupabaseJamaahRawRow {
   id: string;
-  registration_id: string;
+  registration_id: string | null;
   full_name: string;
   nik_encrypted: string;
   phone_encrypted: string;
@@ -140,9 +137,6 @@ function transformJamaahRawRow(item: SupabaseJamaahRawRow): JamaahDetailItem {
   };
 }
 
-/**
- * Fetch daftar seluruh jamaah + dekripsi otomatis
- */
 export async function getJamaahListAction(): Promise<JamaahDetailItem[]> {
   const supabase = await createClient();
   const { data, error } = await supabase
@@ -189,9 +183,6 @@ export async function getJamaahListAction(): Promise<JamaahDetailItem[]> {
   return JSON.parse(JSON.stringify(transformed));
 }
 
-/**
- * Fetch detail 1 jamaah berdasarkan ID
- */
 export async function getJamaahByIdAction(
   id: string
 ): Promise<JamaahDetailItem | null> {
@@ -200,60 +191,45 @@ export async function getJamaahByIdAction(
   return list.find((j) => j.id === id) || null;
 }
 
-/**
- * Action Create / Insert Jamaah Baru dari Form Modal
- */
-export async function createJamaahAction(values: JamaahFormValues) {
-  const supabase = await createClient();
-
-  const { error } = await supabase.from('jamaah').insert({
-    registration_id: values.registration_id,
-    full_name: values.full_name,
-    gender: values.gender,
-    nik_encrypted: values.nik ? encryptData(values.nik) : '',
-    phone_encrypted: values.phone ? encryptData(values.phone) : '',
-    email_encrypted: values.email ? encryptData(values.email) : null,
-    birth_date: values.birth_date || new Date().toISOString().split('T')[0],
-    passport_number_encrypted: values.passport_number
-      ? encryptData(values.passport_number)
-      : null,
-    passport_expiry: values.passport_expiry || null,
-  });
-
-  if (error) {
-    console.error('Error creating jamaah:', error.message);
+export async function updateJamaahAction(rawValues: JamaahFormValues) {
+  const validationResult = jamaahSchema.safeParse(rawValues);
+  if (!validationResult.success) {
     return {
       success: false,
-      message: `Gagal menambahkan jamaah: ${error.message}`,
+      message: `Validasi gagal: ${validationResult.error.issues[0].message}`,
     };
   }
 
-  revalidatePath('/admin/jamaah');
-  return { success: true, message: 'Jamaah berhasil ditambahkan.' };
-}
-
-/**
- * Action Update Jamaah dari Form Modal
- */
-export async function updateJamaahAction(values: JamaahFormValues) {
+  const values = validationResult.data;
   if (!values.id) return { success: false, message: 'ID Jamaah tidak valid.' };
 
   const supabase = await createClient();
 
+  const nikEncrypted = encryptData(values.nik);
+  const nikHash = generateHash(values.nik);
+  const phoneEncrypted = encryptData(values.phone);
+
+  const passportEncrypted = values.passport_number
+    ? encryptData(values.passport_number)
+    : null;
+  const passportHash = values.passport_number
+    ? generateHash(values.passport_number)
+    : null;
+
   const { error } = await supabase
     .from('jamaah')
     .update({
-      registration_id: values.registration_id,
       full_name: values.full_name,
       gender: values.gender,
-      nik_encrypted: values.nik ? encryptData(values.nik) : '',
-      phone_encrypted: values.phone ? encryptData(values.phone) : '',
+      nik_encrypted: nikEncrypted,
+      nik_hash: nikHash,
+      phone_encrypted: phoneEncrypted,
       email_encrypted: values.email ? encryptData(values.email) : null,
-      birth_date: values.birth_date || undefined,
-      passport_number_encrypted: values.passport_number
-        ? encryptData(values.passport_number)
-        : null,
+      birth_date: values.birth_date,
+      passport_number_encrypted: passportEncrypted,
+      passport_hash: passportHash,
       passport_expiry: values.passport_expiry || null,
+      address: values.address || null,
       updated_at: new Date().toISOString(),
     })
     .eq('id', values.id);
@@ -266,9 +242,13 @@ export async function updateJamaahAction(values: JamaahFormValues) {
     };
   }
 
+  // 🔑 REVALIDATE KEDUA RUTE AGAR CACHE NEXT.JS TER-RESET KESELURUHAN
   revalidatePath('/admin/jamaah');
+  revalidatePath(`/admin/jamaah/${values.id}/dokumen`);
+
   return { success: true, message: 'Data jamaah berhasil diperbarui.' };
 }
+
 export async function deleteJamaahAction(id: string) {
   if (!id) return { success: false, message: 'ID Jamaah tidak valid.' };
 
@@ -283,7 +263,7 @@ export async function deleteJamaahAction(id: string) {
     .eq('id', id);
 
   if (error) {
-    console.error('Error Supabase Delete:', error); // 👈 Cek terminal server kamu
+    console.error('Error Supabase Delete:', error.message);
     return { success: false, message: `Gagal menghapus: ${error.message}` };
   }
 

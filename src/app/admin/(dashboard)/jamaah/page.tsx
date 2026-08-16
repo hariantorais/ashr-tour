@@ -8,8 +8,8 @@ import {
   getJamaahListAction,
   updateJamaahAction,
   type JamaahDetailItem,
-} from '@/lib/actions/jamaah.actions';
-import { type JamaahFormValues } from '@/schemas/jamaah.schema';
+} from '@/app/admin/(dashboard)/jamaah/_lib/jamaah.actions';
+import { type JamaahFormValues } from '@/app/admin/(dashboard)/jamaah/_lib/jamaah.schema';
 import { Plus, Search } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';

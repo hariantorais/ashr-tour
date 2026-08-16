@@ -7,6 +7,10 @@ import GroupTabNavigation, {
   type GroupTabCategory,
 } from '@/app/admin/(dashboard)/grup/_components/GroupTabNavigation';
 import ScheduleFilterHeader from '@/app/admin/(dashboard)/grup/_components/ScheduleFilterHeader';
+import {
+  getJamaahListAction,
+  type JamaahDetailItem,
+} from '@/app/admin/(dashboard)/jamaah/_lib/jamaah.actions';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import type { SearchableOption } from '@/components/ui/SearchableSelect';
 import {
@@ -15,10 +19,6 @@ import {
   removeJamaahFromGroupAction,
   type GroupDetailItem,
 } from '@/lib/actions/group.actions';
-import {
-  getJamaahListAction,
-  type JamaahDetailItem,
-} from '@/lib/actions/jamaah.actions';
 import { Calendar, Loader2, Plus, Users } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';

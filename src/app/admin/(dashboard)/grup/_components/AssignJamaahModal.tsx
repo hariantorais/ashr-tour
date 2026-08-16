@@ -1,10 +1,10 @@
 'use client';
 
+import { type JamaahDetailItem } from '@/app/admin/(dashboard)/jamaah/_lib/jamaah.actions';
 import {
   assignJamaahToGroupAction,
   type GroupDetailItem,
 } from '@/lib/actions/group.actions';
-import { type JamaahDetailItem } from '@/lib/actions/jamaah.actions';
 import { Loader2, Search, UserCheck, UserPlus, X } from 'lucide-react';
 import { useState } from 'react';
 

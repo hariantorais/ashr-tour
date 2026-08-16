@@ -20,8 +20,11 @@ export type Database = {
           code: string
           created_at: string
           deleted_at: string | null
+          email: string | null
           id: string
-          phone: string
+          is_active: boolean
+          phone_encrypted: string
+          phone_hash: string | null
           updated_at: string
         }
         Insert: {
@@ -29,8 +32,11 @@ export type Database = {
           code: string
           created_at?: string
           deleted_at?: string | null
+          email?: string | null
           id?: string
-          phone: string
+          is_active?: boolean
+          phone_encrypted: string
+          phone_hash?: string | null
           updated_at?: string
         }
         Update: {
@@ -38,8 +44,11 @@ export type Database = {
           code?: string
           created_at?: string
           deleted_at?: string | null
+          email?: string | null
           id?: string
-          phone?: string
+          is_active?: boolean
+          phone_encrypted?: string
+          phone_hash?: string | null
           updated_at?: string
         }
         Relationships: []
@@ -54,7 +63,7 @@ export type Database = {
           deleted_at: string | null
           excerpt: string
           id: string
-          is_published: boolean | null
+          is_published: boolean
           published_at: string | null
           slug: string
           title: string
@@ -69,7 +78,7 @@ export type Database = {
           deleted_at?: string | null
           excerpt: string
           id?: string
-          is_published?: boolean | null
+          is_published?: boolean
           published_at?: string | null
           slug: string
           title: string
@@ -84,7 +93,7 @@ export type Database = {
           deleted_at?: string | null
           excerpt?: string
           id?: string
-          is_published?: boolean | null
+          is_published?: boolean
           published_at?: string | null
           slug?: string
           title?: string
@@ -129,48 +138,12 @@ export type Database = {
           user_agent?: string | null
           user_id?: string | null
         }
-        Relationships: []
-      }
-      emergency_contacts: {
-        Row: {
-          contact_name: string
-          created_at: string
-          deleted_at: string | null
-          id: string
-          jamaah_id: string
-          phone_hash: string
-          phone_number_encrypted: string
-          relationship: string
-          updated_at: string
-        }
-        Insert: {
-          contact_name: string
-          created_at?: string
-          deleted_at?: string | null
-          id?: string
-          jamaah_id: string
-          phone_hash: string
-          phone_number_encrypted: string
-          relationship: string
-          updated_at?: string
-        }
-        Update: {
-          contact_name?: string
-          created_at?: string
-          deleted_at?: string | null
-          id?: string
-          jamaah_id?: string
-          phone_hash?: string
-          phone_number_encrypted?: string
-          relationship?: string
-          updated_at?: string
-        }
         Relationships: [
           {
-            foreignKeyName: "emergency_contacts_jamaah_id_fkey"
-            columns: ["jamaah_id"]
+            foreignKeyName: "audit_logs_user_id_fkey"
+            columns: ["user_id"]
             isOneToOne: false
-            referencedRelation: "jamaah"
+            referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
         ]
@@ -179,9 +152,11 @@ export type Database = {
         Row: {
           airline_name: string
           arrival_airport: string
+          arrival_time: string | null
           created_at: string
           deleted_at: string | null
           departure_airport: string
+          departure_time: string | null
           flight_number: string
           id: string
           updated_at: string
@@ -189,9 +164,11 @@ export type Database = {
         Insert: {
           airline_name: string
           arrival_airport: string
+          arrival_time?: string | null
           created_at?: string
           deleted_at?: string | null
           departure_airport: string
+          departure_time?: string | null
           flight_number: string
           id?: string
           updated_at?: string
@@ -199,9 +176,11 @@ export type Database = {
         Update: {
           airline_name?: string
           arrival_airport?: string
+          arrival_time?: string | null
           created_at?: string
           deleted_at?: string | null
           departure_airport?: string
+          departure_time?: string | null
           flight_number?: string
           id?: string
           updated_at?: string
@@ -210,19 +189,19 @@ export type Database = {
       }
       group_jamaah: {
         Row: {
-          created_at: string | null
+          created_at: string
           group_id: string
           id: string
           jamaah_id: string
         }
         Insert: {
-          created_at?: string | null
+          created_at?: string
           group_id: string
           id?: string
           jamaah_id: string
         }
         Update: {
-          created_at?: string | null
+          created_at?: string
           group_id?: string
           id?: string
           jamaah_id?: string
@@ -235,12 +214,19 @@ export type Database = {
             referencedRelation: "groups"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "group_jamaah_jamaah_id_fkey"
+            columns: ["jamaah_id"]
+            isOneToOne: false
+            referencedRelation: "jamaah"
+            referencedColumns: ["id"]
+          },
         ]
       }
       groups: {
         Row: {
           created_at: string
-          current_members: number | null
+          current_members: number
           deleted_at: string | null
           flight_id: string | null
           group_name: string
@@ -249,15 +235,15 @@ export type Database = {
           hotel_makkah_id: string | null
           id: string
           leader_name: string | null
-          max_capacity: number | null
+          max_capacity: number
           notes: string | null
           schedule_id: string
-          status: string | null
+          status: string
           updated_at: string
         }
         Insert: {
           created_at?: string
-          current_members?: number | null
+          current_members?: number
           deleted_at?: string | null
           flight_id?: string | null
           group_name: string
@@ -266,15 +252,15 @@ export type Database = {
           hotel_makkah_id?: string | null
           id?: string
           leader_name?: string | null
-          max_capacity?: number | null
+          max_capacity?: number
           notes?: string | null
           schedule_id: string
-          status?: string | null
+          status?: string
           updated_at?: string
         }
         Update: {
           created_at?: string
-          current_members?: number | null
+          current_members?: number
           deleted_at?: string | null
           flight_id?: string | null
           group_name?: string
@@ -283,10 +269,10 @@ export type Database = {
           hotel_makkah_id?: string | null
           id?: string
           leader_name?: string | null
-          max_capacity?: number | null
+          max_capacity?: number
           notes?: string | null
           schedule_id?: string
-          status?: string | null
+          status?: string
           updated_at?: string
         }
         Relationships: [
@@ -355,34 +341,37 @@ export type Database = {
       }
       itineraries: {
         Row: {
-          created_at: string | null
+          created_at: string
           day_number: number
+          deleted_at: string | null
           description: string
           id: string
           location: string | null
           schedule_id: string
           title: string
-          updated_at: string | null
+          updated_at: string
         }
         Insert: {
-          created_at?: string | null
+          created_at?: string
           day_number: number
+          deleted_at?: string | null
           description: string
           id?: string
           location?: string | null
           schedule_id: string
           title: string
-          updated_at?: string | null
+          updated_at?: string
         }
         Update: {
-          created_at?: string | null
+          created_at?: string
           day_number?: number
+          deleted_at?: string | null
           description?: string
           id?: string
           location?: string | null
           schedule_id?: string
           title?: string
-          updated_at?: string | null
+          updated_at?: string
         }
         Relationships: [
           {
@@ -401,12 +390,12 @@ export type Database = {
           created_at: string
           deleted_at: string | null
           email_encrypted: string | null
-          emergency_contact_encrypted: string | null
-          emergency_phone_encrypted: string | null
+          emergency_contact: string | null
+          emergency_phone: string | null
           full_name: string
           gender: string
           id: string
-          kartu_keluarga_encrypted: string | null
+          kartu_keluarga_file_url: string | null
           ktp_file_url: string | null
           nik_encrypted: string
           nik_hash: string
@@ -415,23 +404,24 @@ export type Database = {
           passport_hash: string | null
           passport_number_encrypted: string | null
           phone_encrypted: string
+          phone_hash: string | null
           photo_file_url: string | null
-          registration_id: string
-          relationship: string
+          registration_id: string | null
+          relationship: string | null
           updated_at: string
         }
         Insert: {
           address?: string | null
-          birth_date?: string
+          birth_date: string
           created_at?: string
           deleted_at?: string | null
           email_encrypted?: string | null
-          emergency_contact_encrypted?: string | null
-          emergency_phone_encrypted?: string | null
+          emergency_contact?: string | null
+          emergency_phone?: string | null
           full_name: string
           gender: string
           id?: string
-          kartu_keluarga_encrypted?: string | null
+          kartu_keluarga_file_url?: string | null
           ktp_file_url?: string | null
           nik_encrypted: string
           nik_hash: string
@@ -440,9 +430,10 @@ export type Database = {
           passport_hash?: string | null
           passport_number_encrypted?: string | null
           phone_encrypted: string
+          phone_hash?: string | null
           photo_file_url?: string | null
-          registration_id: string
-          relationship?: string
+          registration_id?: string | null
+          relationship?: string | null
           updated_at?: string
         }
         Update: {
@@ -451,12 +442,12 @@ export type Database = {
           created_at?: string
           deleted_at?: string | null
           email_encrypted?: string | null
-          emergency_contact_encrypted?: string | null
-          emergency_phone_encrypted?: string | null
+          emergency_contact?: string | null
+          emergency_phone?: string | null
           full_name?: string
           gender?: string
           id?: string
-          kartu_keluarga_encrypted?: string | null
+          kartu_keluarga_file_url?: string | null
           ktp_file_url?: string | null
           nik_encrypted?: string
           nik_hash?: string
@@ -465,9 +456,10 @@ export type Database = {
           passport_hash?: string | null
           passport_number_encrypted?: string | null
           phone_encrypted?: string
+          phone_hash?: string | null
           photo_file_url?: string | null
-          registration_id?: string
-          relationship?: string
+          registration_id?: string | null
+          relationship?: string | null
           updated_at?: string
         }
         Relationships: [
@@ -482,7 +474,7 @@ export type Database = {
       }
       manasik_attendance: {
         Row: {
-          attended: boolean | null
+          attended: boolean
           check_in_time: string | null
           created_at: string
           deleted_at: string | null
@@ -493,7 +485,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
-          attended?: boolean | null
+          attended?: boolean
           check_in_time?: string | null
           created_at?: string
           deleted_at?: string | null
@@ -504,7 +496,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
-          attended?: boolean | null
+          attended?: boolean
           check_in_time?: string | null
           created_at?: string
           deleted_at?: string | null
@@ -515,6 +507,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "manasik_attendance_jamaah_id_fkey"
+            columns: ["jamaah_id"]
+            isOneToOne: false
+            referencedRelation: "jamaah"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "manasik_attendance_manasik_session_id_fkey"
             columns: ["manasik_session_id"]
@@ -531,6 +530,7 @@ export type Database = {
           id: string
           instructor: string | null
           location: string
+          notes: string | null
           schedule_id: string
           session_date: string
           title: string
@@ -542,6 +542,7 @@ export type Database = {
           id?: string
           instructor?: string | null
           location: string
+          notes?: string | null
           schedule_id: string
           session_date: string
           title: string
@@ -553,6 +554,7 @@ export type Database = {
           id?: string
           instructor?: string | null
           location?: string
+          notes?: string | null
           schedule_id?: string
           session_date?: string
           title?: string
@@ -623,7 +625,7 @@ export type Database = {
           payment_type: string
           proof_url: string | null
           registration_id: string
-          status: string | null
+          status: string
           updated_at: string
           verified_at: string | null
           verified_by: string | null
@@ -643,7 +645,7 @@ export type Database = {
           payment_type: string
           proof_url?: string | null
           registration_id: string
-          status?: string | null
+          status?: string
           updated_at?: string
           verified_at?: string | null
           verified_by?: string | null
@@ -663,7 +665,7 @@ export type Database = {
           payment_type?: string
           proof_url?: string | null
           registration_id?: string
-          status?: string | null
+          status?: string
           updated_at?: string
           verified_at?: string | null
           verified_by?: string | null
@@ -674,6 +676,13 @@ export type Database = {
             columns: ["registration_id"]
             isOneToOne: false
             referencedRelation: "registrations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payments_verified_by_fkey"
+            columns: ["verified_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
         ]
@@ -721,7 +730,10 @@ export type Database = {
           created_at: string
           deleted_at: string | null
           id: string
+          notes: string | null
+          paid_at: string | null
           registration_id: string
+          status: string
           updated_at: string
         }
         Insert: {
@@ -730,7 +742,10 @@ export type Database = {
           created_at?: string
           deleted_at?: string | null
           id?: string
+          notes?: string | null
+          paid_at?: string | null
           registration_id: string
+          status?: string
           updated_at?: string
         }
         Update: {
@@ -739,7 +754,10 @@ export type Database = {
           created_at?: string
           deleted_at?: string | null
           id?: string
+          notes?: string | null
+          paid_at?: string | null
           registration_id?: string
+          status?: string
           updated_at?: string
         }
         Relationships: [
@@ -753,7 +771,7 @@ export type Database = {
           {
             foreignKeyName: "referrals_registration_id_fkey"
             columns: ["registration_id"]
-            isOneToOne: false
+            isOneToOne: true
             referencedRelation: "registrations"
             referencedColumns: ["id"]
           },
@@ -765,6 +783,7 @@ export type Database = {
           created_at: string
           deleted_at: string | null
           id: string
+          notes: string | null
           payment_status: Database["public"]["Enums"]["payment_status"]
           registration_number: string
           room_type: Database["public"]["Enums"]["room_type"]
@@ -779,6 +798,7 @@ export type Database = {
           created_at?: string
           deleted_at?: string | null
           id?: string
+          notes?: string | null
           payment_status?: Database["public"]["Enums"]["payment_status"]
           registration_number: string
           room_type?: Database["public"]["Enums"]["room_type"]
@@ -793,6 +813,7 @@ export type Database = {
           created_at?: string
           deleted_at?: string | null
           id?: string
+          notes?: string | null
           payment_status?: Database["public"]["Enums"]["payment_status"]
           registration_number?: string
           room_type?: Database["public"]["Enums"]["room_type"]
@@ -804,7 +825,7 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "fk_registrations_agents"
+            foreignKeyName: "registrations_agent_id_fkey"
             columns: ["agent_id"]
             isOneToOne: false
             referencedRelation: "agents"
@@ -831,6 +852,7 @@ export type Database = {
           created_at: string
           deleted_at: string | null
           group_id: string
+          hotel_id: string
           id: string
           jamaah_id: string
           room_number: string
@@ -841,6 +863,7 @@ export type Database = {
           created_at?: string
           deleted_at?: string | null
           group_id: string
+          hotel_id: string
           id?: string
           jamaah_id: string
           room_number: string
@@ -851,6 +874,7 @@ export type Database = {
           created_at?: string
           deleted_at?: string | null
           group_id?: string
+          hotel_id?: string
           id?: string
           jamaah_id?: string
           room_number?: string
@@ -865,6 +889,20 @@ export type Database = {
             referencedRelation: "groups"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "room_allocations_hotel_id_fkey"
+            columns: ["hotel_id"]
+            isOneToOne: false
+            referencedRelation: "hotels"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "room_allocations_jamaah_id_fkey"
+            columns: ["jamaah_id"]
+            isOneToOne: false
+            referencedRelation: "jamaah"
+            referencedColumns: ["id"]
+          },
         ]
       }
       schedules: {
@@ -874,7 +912,6 @@ export type Database = {
           departure_date: string
           ebrochure_url: string | null
           id: string
-          is_active: boolean
           package_id: string
           price_double: number | null
           price_quad: number
@@ -890,7 +927,6 @@ export type Database = {
           departure_date: string
           ebrochure_url?: string | null
           id?: string
-          is_active?: boolean
           package_id: string
           price_double?: number | null
           price_quad: number
@@ -906,7 +942,6 @@ export type Database = {
           departure_date?: string
           ebrochure_url?: string | null
           id?: string
-          is_active?: boolean
           package_id?: string
           price_double?: number | null
           price_quad?: number
@@ -930,6 +965,7 @@ export type Database = {
         Row: {
           created_at: string
           deleted_at: string | null
+          expiry_date: string | null
           id: string
           issued_date: string | null
           jamaah_id: string
@@ -940,6 +976,7 @@ export type Database = {
         Insert: {
           created_at?: string
           deleted_at?: string | null
+          expiry_date?: string | null
           id?: string
           issued_date?: string | null
           jamaah_id: string
@@ -950,6 +987,7 @@ export type Database = {
         Update: {
           created_at?: string
           deleted_at?: string | null
+          expiry_date?: string | null
           id?: string
           issued_date?: string | null
           jamaah_id?: string
@@ -957,19 +995,22 @@ export type Database = {
           updated_at?: string
           visa_number?: string | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "visas_jamaah_id_fkey"
+            columns: ["jamaah_id"]
+            isOneToOne: true
+            referencedRelation: "jamaah"
+            referencedColumns: ["id"]
+          },
+        ]
       }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      get_my_role: {
-        Args: never
-        Returns: Database["public"]["Enums"]["user_role"]
-      }
-      is_admin_or_super: { Args: never; Returns: boolean }
-      is_staff: { Args: never; Returns: boolean }
+      is_admin: { Args: never; Returns: boolean }
       show_limit: { Args: never; Returns: number }
       show_trgm: { Args: { "": string }; Returns: string[] }
     }
