@@ -78,7 +78,12 @@ function safeDecrypt(encryptedText: string | null | undefined): string {
  * Helper: Validasi Keunikan NIK & Email di Seluruh Database Jamaah
  */
 async function validateUniqueJamaahDb(
-  members: Array<{ identity_number?: string; email?: string; id?: string }>,
+  members: Array<{
+    identity_number?: string | null;
+    email?: string | null;
+    id?: string | null;
+    [key: string]: unknown;
+  }>,
   currentRegistrationId?: string
 ): Promise<{ valid: boolean; message?: string }> {
   const adminSupabase = createAdminClient();
@@ -168,7 +173,7 @@ export async function createRegistrationByAdminAction(
     ];
   }
 
-  // 🔑 Validasi Keunikan NIK & Email ke Database
+  // Validasi Keunikan NIK & Email ke Database
   const uniqueCheck = await validateUniqueJamaahDb(membersToInsert);
   if (!uniqueCheck.valid) {
     return { success: false, message: uniqueCheck.message };
@@ -602,13 +607,13 @@ export async function updateRegistrationAction(
     ];
   }
 
-  // 🔑 1. Validasi Keunikan NIK & Email di Database (Kecuali Registrasi Ini)
+  // 1. Validasi Keunikan NIK & Email di Database (Kecuali Registrasi Ini)
   const uniqueCheck = await validateUniqueJamaahDb(membersToUpdate, id);
   if (!uniqueCheck.valid) {
     return { success: false, message: uniqueCheck.message };
   }
 
-  // 🔑 2. Synchronize Orphaned Members (Hapus Jamaah yang Dikeluarkan di Form)
+  // 2. Synchronize Orphaned Members (Hapus Jamaah yang Dikeluarkan di Form)
   const { data: currentJamaah } = await adminSupabase
     .from('jamaah')
     .select('id')
