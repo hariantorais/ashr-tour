@@ -1,11 +1,15 @@
 'use client';
 
 import AdminRegistrationModal from '@/app/admin/(dashboard)/pendaftaran/_components/AdminRegistrationModal';
+import RegistrationFilterHeader, {
+  type RegistrationFilterState,
+} from '@/app/admin/(dashboard)/pendaftaran/_components/RegistrationFilterHeader';
 import RegistrationTable from '@/app/admin/(dashboard)/pendaftaran/_components/RegistrationTable';
 import {
   createRegistrationByAdminAction,
   deleteRegistrationAction,
-  getRegistrationsAction,
+  getRegistrationFilterOptionsAction,
+  getRegistrationsPaginatedAction,
   updateRegistrationAction,
   updateRegistrationStatusAction,
   type RegistrationItem,
@@ -13,55 +17,118 @@ import {
 import { type RegistrationFormValues } from '@/app/admin/(dashboard)/pendaftaran/_lib/registration.schema';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+import { useDebounce } from '@/hooks/use-debounce';
 import { useToast } from '@/hooks/use-toast';
 import { exportRegistrationsToExcel } from '@/lib/excel/exportRegistrations';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download, Filter, Loader2, Plus, Search } from 'lucide-react';
+import { Download, Loader2, Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 export default function AdminPendaftaranPage() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
-  const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
+  const now = useMemo(() => new Date(), []);
+  const currentYear = useMemo(() => now.getFullYear().toString(), [now]);
+  const currentMonth = useMemo(
+    () => (now.getMonth() + 1).toString().padStart(2, '0'),
+    [now]
+  );
 
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingRegistration, setEditingRegistration] =
-    useState<RegistrationItem | null>(null);
-
-  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
-
-  // 🔹 Fetching Data Menggunakan React Query (Bebas useEffect)
-  const { data: registrations = [], isLoading } = useQuery<RegistrationItem[]>({
-    queryKey: ['registrations'],
-    queryFn: () => getRegistrationsAction(),
+  // State Filter Utama
+  const [filters, setFilters] = useState<RegistrationFilterState>({
+    search: '',
+    status: 'all',
+    roomType: 'all',
+    year: currentYear,
+    month: currentMonth,
+    packageName: 'all',
   });
 
-  // 🔹 Mutation: Update Status
+  const [page, setPage] = useState<number>(1);
+  const limit = 10;
+
+  const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
+  const [editingRegistration, setEditingRegistration] =
+    useState<RegistrationItem | null>(null);
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
+
+  const debouncedSearch = useDebounce(filters.search, 350);
+
+  // 🔑 Query Opsi Global dari Server (Tipe: { years: string[]; packages: string[] })
+  const { data: filterOptions } = useQuery({
+    queryKey: ['registration-filter-options'],
+    queryFn: () => getRegistrationFilterOptionsAction(),
+  });
+
+  const availableYears = filterOptions?.years || [currentYear];
+  // 🔑 FIX TS2339: filterOptions.packages sudah berupa string[] (Judul Paket), tidak perlu me-map .title lagi
+  const packageOptions = filterOptions?.packages || [];
+
+  // Query Pendaftaran Terpaginasi
+  const { data: registrationResponse, isLoading } = useQuery({
+    queryKey: [
+      'registrations-paginated',
+      page,
+      limit,
+      {
+        status: filters.status,
+        roomType: filters.roomType,
+        year: filters.year,
+        month: filters.month,
+        packageName: filters.packageName,
+        search: debouncedSearch,
+      },
+    ],
+    queryFn: () =>
+      getRegistrationsPaginatedAction({
+        page,
+        limit,
+        search: debouncedSearch,
+        status: filters.status,
+        roomType: filters.roomType,
+        year: filters.year,
+        month: filters.month,
+        packageName: filters.packageName,
+      }),
+    placeholderData: (previousData) => previousData,
+  });
+
+  const registrationsList = registrationResponse?.data || [];
+  const totalData = registrationResponse?.meta.total || 0;
+  const totalPages = registrationResponse?.meta.totalPages || 1;
+
+  const handleFilterChange = (newFilters: Partial<RegistrationFilterState>) => {
+    setFilters((prev) => ({ ...prev, ...newFilters }));
+    setPage(1);
+  };
+
+  const handleResetFilter = () => {
+    setFilters({
+      search: '',
+      status: 'all',
+      roomType: 'all',
+      year: currentYear,
+      month: currentMonth,
+      packageName: 'all',
+    });
+    setPage(1);
+  };
+
   const updateStatusMutation = useMutation({
     mutationFn: ({
       id,
       newStatus,
     }: {
       id: string;
-      newStatus: 'pending' | 'approved' | 'rejected' | 'cancelled';
+      newStatus: RegistrationItem['status'];
     }) => updateRegistrationStatusAction(id, newStatus),
     onSuccess: (res) => {
       if (res.success) {
-        toast({
-          title: 'Status Diperbarui',
-          description: res.message,
+        toast({ title: 'Status Diperbarui', description: res.message });
+        void queryClient.invalidateQueries({
+          queryKey: ['registrations-paginated'],
         });
-        queryClient.invalidateQueries({ queryKey: ['registrations'] });
       } else {
         toast({
           title: 'Gagal Memperbarui',
@@ -79,21 +146,19 @@ export default function AdminPendaftaranPage() {
     },
   });
 
-  // 🔹 Mutation: Upsert Form (Tambah / Edit)
   const upsertMutation = useMutation({
     mutationFn: async (values: RegistrationFormValues) => {
       const res = editingRegistration
         ? await updateRegistrationAction(editingRegistration.id, values)
         : await createRegistrationByAdminAction(values);
 
-      return {
-        ...res,
-        message: res.message ?? '',
-      };
+      return { ...res, message: res.message ?? '' };
     },
     onSuccess: (res) => {
       if (res.success) {
-        queryClient.invalidateQueries({ queryKey: ['registrations'] });
+        void queryClient.invalidateQueries({
+          queryKey: ['registrations-paginated'],
+        });
         setIsModalOpen(false);
         setEditingRegistration(null);
         toast({
@@ -105,8 +170,7 @@ export default function AdminPendaftaranPage() {
       } else {
         toast({
           title: 'Gagal Menyimpan',
-          description:
-            res.message || 'Terjadi kesalahan saat menyimpan pendaftaran.',
+          description: res.message || 'Terjadi kesalahan saat menyimpan.',
           variant: 'destructive',
         });
       }
@@ -120,16 +184,17 @@ export default function AdminPendaftaranPage() {
     },
   });
 
-  // 🔹 Mutation: Hapus Pendaftaran
   const deleteMutation = useMutation({
     mutationFn: (id: string) => deleteRegistrationAction(id),
     onSuccess: (res) => {
       if (res.success) {
         toast({
           title: 'Pendaftaran Dihapus',
-          description: 'Data pendaftaran berhasil dihapus.',
+          description: 'Data berhasil dihapus.',
         });
-        queryClient.invalidateQueries({ queryKey: ['registrations'] });
+        void queryClient.invalidateQueries({
+          queryKey: ['registrations-paginated'],
+        });
         setDeleteTargetId(null);
       } else {
         toast({
@@ -148,52 +213,8 @@ export default function AdminPendaftaranPage() {
     },
   });
 
-  const handleUpdateStatus = (
-    id: string,
-    newStatus: 'pending' | 'approved' | 'rejected' | 'cancelled'
-  ) => {
-    updateStatusMutation.mutate({ id, newStatus });
-  };
-
-  const handleAdminSubmit = async (
-    values: RegistrationFormValues
-  ): Promise<{ success: boolean; message?: string }> => {
-    try {
-      const res = await upsertMutation.mutateAsync(values);
-      return { success: res.success, message: res.message };
-    } catch (err) {
-      return {
-        success: false,
-        message: err instanceof Error ? err.message : 'Terjadi kesalahan',
-      };
-    }
-  };
-
-  const handleEditClick = (item: RegistrationItem) => {
-    setEditingRegistration(item);
-    setIsModalOpen(true);
-  };
-
-  // Filter pencarian dan status dihitung secara derived (tanpa state/effect)
-  const filteredRegistrations = useMemo(() => {
-    return registrations.filter((item) => {
-      const mainJamaah =
-        item.jamaah && item.jamaah.length > 0 ? item.jamaah[0] : null;
-      const nameMatch =
-        mainJamaah?.full_name
-          ?.toLowerCase()
-          .includes(searchTerm.toLowerCase()) || false;
-      const regMatch = item.registration_number
-        .toLowerCase()
-        .includes(searchTerm.toLowerCase());
-      const matchesSearch = nameMatch || regMatch;
-      const matchesStatus = statusFilter ? item.status === statusFilter : true;
-      return matchesSearch && matchesStatus;
-    });
-  }, [registrations, searchTerm, statusFilter]);
-
   const handleExportExcel = () => {
-    if (filteredRegistrations.length === 0) {
+    if (registrationsList.length === 0) {
       toast({
         title: 'Data Kosong',
         description: 'Tidak ada data pendaftaran yang bisa diekspor.',
@@ -201,7 +222,7 @@ export default function AdminPendaftaranPage() {
       });
       return;
     }
-    exportRegistrationsToExcel(filteredRegistrations);
+    exportRegistrationsToExcel(registrationsList);
     toast({
       title: 'Ekspor Berhasil',
       description: 'Laporan Excel pendaftaran berhasil diunduh.',
@@ -210,6 +231,7 @@ export default function AdminPendaftaranPage() {
 
   return (
     <div className="space-y-6">
+      {/* Header Halaman */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900">
@@ -240,43 +262,18 @@ export default function AdminPendaftaranPage() {
         </div>
       </div>
 
-      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div className="relative md:col-span-2">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-            <Input
-              type="text"
-              placeholder="Cari nama jamaah atau nomor pendaftaran..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-10 text-xs"
-            />
-          </div>
+      {/* Header Filter */}
+      <RegistrationFilterHeader
+        filters={filters}
+        packageOptions={packageOptions}
+        availableYears={availableYears}
+        defaultYear={currentYear}
+        defaultMonth={currentMonth}
+        onFilterChange={handleFilterChange}
+        onResetFilter={handleResetFilter}
+      />
 
-          <div className="flex items-center gap-2">
-            <Filter className="h-4 w-4 text-slate-400 shrink-0" />
-            <Select
-              value={statusFilter}
-              onValueChange={(value) => {
-                const val = value ?? '';
-                setStatusFilter(val === 'all' ? '' : val);
-              }}
-            >
-              <SelectTrigger className="w-full text-xs">
-                <SelectValue placeholder="-- Semua Status --" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">-- Semua Status --</SelectItem>
-                <SelectItem value="pending">Pending</SelectItem>
-                <SelectItem value="approved">Disetujui</SelectItem>
-                <SelectItem value="rejected">Ditolak</SelectItem>
-                <SelectItem value="cancelled">Dibatalkan</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-      </div>
-
+      {/* Tabel Data Terpaginasi */}
       {isLoading ? (
         <div className="p-12 text-center text-slate-400">
           <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2" />
@@ -284,13 +281,23 @@ export default function AdminPendaftaranPage() {
         </div>
       ) : (
         <RegistrationTable
-          data={filteredRegistrations}
-          onUpdateStatus={handleUpdateStatus}
-          onEdit={handleEditClick}
+          data={registrationsList}
+          page={page}
+          totalPages={totalPages}
+          totalData={totalData}
+          onPageChange={(newPage) => setPage(newPage)}
+          onUpdateStatus={(id, status) =>
+            updateStatusMutation.mutate({ id, newStatus: status })
+          }
+          onEdit={(item) => {
+            setEditingRegistration(item);
+            setIsModalOpen(true);
+          }}
           onDelete={(id) => setDeleteTargetId(id)}
         />
       )}
 
+      {/* Modals & Dialog Confirm */}
       <AdminRegistrationModal
         isOpen={isModalOpen}
         initialData={editingRegistration}
@@ -298,7 +305,10 @@ export default function AdminPendaftaranPage() {
           setIsModalOpen(false);
           setEditingRegistration(null);
         }}
-        onSubmit={handleAdminSubmit}
+        onSubmit={async (values) => {
+          const res = await upsertMutation.mutateAsync(values);
+          return { success: res.success, message: res.message };
+        }}
       />
 
       <ConfirmDialog

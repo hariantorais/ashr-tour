@@ -28,7 +28,16 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { Calendar, Edit, Phone, Trash2, User, Users } from 'lucide-react';
+import {
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Edit,
+  Phone,
+  Trash2,
+  User,
+  Users,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 type RegistrationStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
@@ -38,6 +47,11 @@ interface RegistrationTableProps {
   onUpdateStatus: (id: string, status: RegistrationStatus) => void;
   onEdit: (item: RegistrationItem) => void;
   onDelete: (id: string) => void;
+  // 🔑 Props Tambahan untuk Pagination
+  page?: number;
+  totalPages?: number;
+  totalData?: number;
+  onPageChange?: (newPage: number) => void;
 }
 
 export default function RegistrationTable({
@@ -45,6 +59,10 @@ export default function RegistrationTable({
   onUpdateStatus,
   onEdit,
   onDelete,
+  page = 1,
+  totalPages = 1,
+  totalData,
+  onPageChange,
 }: RegistrationTableProps) {
   // State untuk Pop-up Edit Status
   const [statusTarget, setStatusTarget] = useState<{
@@ -57,7 +75,7 @@ export default function RegistrationTable({
   // State untuk Pop-up Hapus Data
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
 
-  // Memoize formatter untuk optimasi performa render
+  // Formatter Mata Uang
   const currencyFormatter = useMemo(
     () =>
       new Intl.NumberFormat('id-ID', {
@@ -118,6 +136,18 @@ export default function RegistrationTable({
 
   return (
     <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+      {/* Sub-Header Total Data */}
+      {totalData !== undefined && (
+        <div className="px-4 py-2.5 bg-slate-50/50 border-b border-slate-100 flex items-center justify-between text-xs text-slate-500 font-medium">
+          <span>Daftar Pendaftaran Jamaah</span>
+          <span>
+            Total: <strong className="text-slate-900">{totalData}</strong>{' '}
+            Jamaah
+          </span>
+        </div>
+      )}
+
+      {/* Tabel Utama */}
       <div className="overflow-x-auto">
         <Table className="text-xs">
           <TableHeader className="bg-slate-50 border-b border-slate-200">
@@ -206,7 +236,7 @@ export default function RegistrationTable({
                     </div>
                     <div className="text-[10px] text-slate-500 flex items-center gap-2 mt-0.5">
                       <span className="capitalize bg-slate-100 px-1.5 py-0.5 rounded text-slate-600 font-medium">
-                        Kamar {item.room_type}
+                        {item.room_type}
                       </span>
                       {item.schedules?.departure_date && (
                         <span className="flex items-center gap-1">
@@ -227,16 +257,16 @@ export default function RegistrationTable({
                     {currencyFormatter.format(item.total_amount)}
                   </TableCell>
 
-                  {/* 5. Status Pendaftaran (Disesuaikan dengan Tipe Base UI: RegistrationStatus | null) */}
+                  {/* 5. Status Pendaftaran (🔑 Fix TS2322 Type Handler) */}
                   <TableCell className="px-4 py-3">
                     <Select
                       value={item.status}
-                      onValueChange={(val: RegistrationStatus | null) => {
+                      onValueChange={(val: string | null) => {
                         if (val && val !== item.status) {
                           setStatusTarget({
                             id: item.id,
                             currentStatus: item.status as RegistrationStatus,
-                            newStatus: val,
+                            newStatus: val as RegistrationStatus,
                             regNumber: item.registration_number,
                           });
                         }
@@ -293,6 +323,36 @@ export default function RegistrationTable({
           </TableBody>
         </Table>
       </div>
+
+      {/* 🔑 Baris Kontrol Pagination UI */}
+      {totalPages > 1 && onPageChange && (
+        <div className="flex items-center justify-between px-4 py-3 border-t border-slate-100 bg-slate-50/50 text-xs">
+          <span className="text-slate-500 font-medium">
+            Halaman <strong className="text-slate-900">{page}</strong> dari{' '}
+            <strong className="text-slate-900">{totalPages}</strong>
+          </span>
+          <div className="flex items-center gap-1.5">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page <= 1}
+              onClick={() => onPageChange(page - 1)}
+              className="h-8 text-xs font-semibold gap-1 bg-white"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" /> Sebelumnya
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page >= totalPages}
+              onClick={() => onPageChange(page + 1)}
+              className="h-8 text-xs font-semibold gap-1 bg-white"
+            >
+              Selanjutnya <ChevronRight className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Pop-up Modal Konfirmasi Ubah Status */}
       <AlertDialog

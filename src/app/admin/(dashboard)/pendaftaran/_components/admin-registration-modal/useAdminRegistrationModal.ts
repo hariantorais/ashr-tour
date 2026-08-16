@@ -45,7 +45,7 @@ export function useAdminRegistrationModal({
   onSubmit,
 }: UseAdminRegistrationModalProps) {
   const [generalError, setGeneralError] = useState<string | null>(null);
-  const [showFilter, setShowFilter] = useState(false);
+  const [showFilter, setShowFilter] = useState<boolean>(false);
 
   const now = useMemo(() => new Date(), []);
   const currentYear = useMemo(() => now.getFullYear().toString(), [now]);
@@ -57,18 +57,34 @@ export function useAdminRegistrationModal({
   const [filterYear, setFilterYear] = useState<string>(currentYear);
   const [filterMonth, setFilterMonth] = useState<string>(currentMonth);
 
-  const getMonthName = (monthCode: string) => {
+  const getMonthName = (monthCode: string): string => {
     const monthIndex = parseInt(monthCode, 10) - 1;
     return MONTH_NAMES[monthIndex] || 'Bulan';
   };
 
+  // 🔑 FIX 1: Tangani extractor data dari getSchedulesAction secara aman
   const { data: schedules = [], isLoading: loadingSchedules } = useQuery<
     ScheduleOption[]
   >({
     queryKey: ['schedules-options'],
     queryFn: async () => {
-      const data = await getSchedulesAction();
-      return (data as ScheduleOption[]) || [];
+      const res = (await getSchedulesAction()) as unknown;
+
+      if (Array.isArray(res)) {
+        return res as ScheduleOption[];
+      }
+
+      // Type guard aman tanpa 'any' dan tanpa error TS2339
+      if (
+        res !== null &&
+        typeof res === 'object' &&
+        'data' in res &&
+        Array.isArray((res as { data: unknown }).data)
+      ) {
+        return (res as { data: ScheduleOption[] }).data;
+      }
+
+      return [];
     },
     enabled: isOpen,
   });
@@ -114,23 +130,31 @@ export function useAdminRegistrationModal({
     name: 'room_type',
   });
 
+  // 🔑 FIX 2: Tambahkan pemeriksaan Array.isArray(schedules)
   const availableYears = useMemo(() => {
     const yearsSet = new Set<string>();
     yearsSet.add(currentYear);
-    schedules.forEach((item) => {
-      if (item.departure_date) {
-        yearsSet.add(new Date(item.departure_date).getFullYear().toString());
-      }
-    });
-    return Array.from(yearsSet).sort();
+
+    if (Array.isArray(schedules)) {
+      schedules.forEach((item) => {
+        if (item?.departure_date) {
+          yearsSet.add(new Date(item.departure_date).getFullYear().toString());
+        }
+      });
+    }
+
+    return Array.from(yearsSet).sort((a, b) => b.localeCompare(a));
   }, [schedules, currentYear]);
 
+  // 🔑 FIX 3: Defensive check pada filter schedules
   const filteredSchedules = useMemo(() => {
+    if (!Array.isArray(schedules)) return [];
+
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
     return schedules.filter((item) => {
-      if (!item.departure_date) return false;
+      if (!item?.departure_date) return false;
 
       const depDate = new Date(item.departure_date);
       const itemYear = depDate.getFullYear().toString();
@@ -154,6 +178,7 @@ export function useAdminRegistrationModal({
   }, [schedules, filterYear, filterMonth, initialData]);
 
   const selectedSchedule = useMemo(() => {
+    if (!Array.isArray(schedules)) return undefined;
     return schedules.find((s) => String(s.id) === String(selectedScheduleId));
   }, [schedules, selectedScheduleId]);
 
@@ -187,7 +212,6 @@ export function useAdminRegistrationModal({
     setShowFilter(false);
   }
 
-  // ✅ FIX: Parameter 'j' disesuaikan dengan tipe JamaahItemRelation (Mendukung null & undefined)
   useEffect(() => {
     if (!isOpen) return;
 
