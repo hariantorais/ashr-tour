@@ -1,58 +1,68 @@
 'use client';
 
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Loader2, Plus } from 'lucide-react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useState } from 'react';
+
 import AssignJamaahModal from '@/app/admin/(dashboard)/grup/_components/AssignJamaahModal';
 import GroupCard from '@/app/admin/(dashboard)/grup/_components/GroupCard';
+import GroupEmptyState from '@/app/admin/(dashboard)/grup/_components/GroupEmptyState';
 import GroupFormModal from '@/app/admin/(dashboard)/grup/_components/GroupFormModal';
-import GroupTabNavigation, {
-  type GroupTabCategory,
-} from '@/app/admin/(dashboard)/grup/_components/GroupTabNavigation';
+import GroupTabNavigation from '@/app/admin/(dashboard)/grup/_components/GroupTabNavigation';
 import ScheduleFilterHeader from '@/app/admin/(dashboard)/grup/_components/ScheduleFilterHeader';
+import ConfirmDialog from '@/components/ui/ConfirmDialog';
+import type { SearchableOption } from '@/components/ui/SearchableSelect';
+import { useToast } from '@/hooks/use-toast';
+import { MONTH_NAMES } from '@/lib/constants/date.constants';
+
+import {
+  deleteGroupAction,
+  getGroupsAction,
+  getSchedulesForGroupAction,
+  removeJamaahFromGroupAction,
+  type GroupDetailItem,
+  type GroupScheduleOption,
+} from '@/app/admin/(dashboard)/grup/_lib/group.actions';
 import {
   getJamaahListAction,
   type JamaahDetailItem,
 } from '@/app/admin/(dashboard)/jamaah/_lib/jamaah.actions';
-import ConfirmDialog from '@/components/ui/ConfirmDialog';
-import type { SearchableOption } from '@/components/ui/SearchableSelect';
-import {
-  deleteGroupAction,
-  getGroupsAction,
-  removeJamaahFromGroupAction,
-  type GroupDetailItem,
-} from '@/lib/actions/group.actions';
-import { Calendar, Loader2, Plus, Users } from 'lucide-react';
-import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useState } from 'react';
-
-interface ScheduleOption {
-  id: string;
-  departure_date: string;
-  packages?: {
-    title: string;
-  } | null;
-}
 
 function GroupManagementContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
 
-  // 1. DERIVED STATE: Baca schedule_id langsung dari URL tanpa useEffect
   const selectedScheduleId = searchParams.get('schedule_id') || '';
 
   const currentDate = new Date();
   const currentYearStr = currentDate.getFullYear().toString();
-  const currentMonthStr = (currentDate.getMonth() + 1)
-    .toString()
-    .padStart(2, '0');
 
-  const [groups, setGroups] = useState<GroupDetailItem[]>([]);
-  const [jamaahList, setJamaahList] = useState<JamaahDetailItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const initialMonthParam = searchParams.get('month');
+  let initialMonthName = MONTH_NAMES[currentDate.getMonth()];
 
-  const [selectedYear, setSelectedYear] = useState<string>(currentYearStr);
-  const [selectedMonth, setSelectedMonth] = useState<string>(currentMonthStr);
-  const [activeTab, setActiveTab] = useState<GroupTabCategory>('bus');
+  if (initialMonthParam) {
+    if (initialMonthParam === 'all') {
+      initialMonthName = 'all';
+    } else if (!isNaN(Number(initialMonthParam))) {
+      const idx = parseInt(initialMonthParam, 10) - 1;
+      if (idx >= 0 && idx < 12) {
+        initialMonthName = MONTH_NAMES[idx];
+      }
+    } else {
+      initialMonthName = initialMonthParam;
+    }
+  }
 
-  // Modal & Dialog States
+  const [selectedYear, setSelectedYear] = useState<string>(
+    searchParams.get('year') || currentYearStr
+  );
+  const [selectedMonth, setSelectedMonth] = useState<string>(initialMonthName);
+  const [activeTab, setActiveTab] = useState<string>('Bus');
+
+  // Modal & Target States
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
   const [selectedGroup, setSelectedGroup] = useState<GroupDetailItem | null>(
     null
@@ -68,62 +78,88 @@ function GroupManagementContent() {
     id: string;
     name: string;
   } | null>(null);
-  const [deleting, setDeleting] = useState(false);
 
-  // ❌ HAPUS EFFECT INI UNTUK MENGHILANGKAN ERROR:
-  // useEffect(() => {
-  //   setSelectedScheduleId(scheduleIdFromUrl);
-  // }, [scheduleIdFromUrl]);
+  // TanStack Queries
+  const { data: groups = [], isLoading: isLoadingGroups } = useQuery<
+    GroupDetailItem[]
+  >({
+    queryKey: ['admin-groups-list'],
+    queryFn: async () => await getGroupsAction(),
+  });
 
-  const fetchAllData = async () => {
-    try {
-      const [groupData, jamaahData] = await Promise.all([
-        getGroupsAction(),
-        getJamaahListAction(),
-      ]);
-      setGroups(groupData);
-      setJamaahList(jamaahData);
-    } catch (err: unknown) {
-      const errorMsg =
-        err instanceof Error ? err.message : 'Terjadi kesalahan memuat data';
-      console.error('Failed to fetch group data:', errorMsg);
-    } finally {
-      setLoading(false);
-    }
+  // 🔑 Query Jamaah berdasarkan Paket Keberangkatan yang Terpilih
+  const { data: jamaahList = [], isLoading: isLoadingJamaah } = useQuery<
+    JamaahDetailItem[]
+  >({
+    queryKey: ['admin-jamaah-available-list', selectedScheduleId],
+    queryFn: async () => await getJamaahListAction(selectedScheduleId),
+    enabled: !!selectedScheduleId,
+  });
+
+  const { data: allSchedules = [], isLoading: isLoadingSchedules } = useQuery<
+    GroupScheduleOption[]
+  >({
+    queryKey: ['admin-schedules-for-group'],
+    queryFn: async () => await getSchedulesForGroupAction(),
+  });
+
+  const loading = isLoadingGroups || isLoadingJamaah || isLoadingSchedules;
+
+  // TanStack Mutations
+  const deleteGroupMutation = useMutation({
+    mutationFn: async (groupId: string) => {
+      const res = await deleteGroupAction(groupId);
+      if (!res.success) throw new Error(res.message);
+      return res;
+    },
+    onSuccess: () => {
+      setDeleteGroupTarget(null);
+      toast({ title: 'Berhasil', description: 'Grup berhasil dihapus.' });
+      queryClient.invalidateQueries({ queryKey: ['admin-groups-list'] });
+    },
+    onError: (err: Error) => {
+      toast({
+        title: 'Gagal',
+        description: err.message,
+        variant: 'destructive',
+      });
+    },
+  });
+
+  const removeMemberMutation = useMutation({
+    mutationFn: async (memberId: string) => {
+      const res = await removeJamaahFromGroupAction(memberId);
+      if (!res.success) throw new Error(res.message);
+      return res;
+    },
+    onSuccess: () => {
+      setRemoveMemberTarget(null);
+      toast({
+        title: 'Berhasil',
+        description: 'Jamaah dikeluarkan dari grup.',
+      });
+      queryClient.invalidateQueries({ queryKey: ['admin-groups-list'] });
+    },
+    onError: (err: Error) => {
+      toast({
+        title: 'Gagal',
+        description: err.message,
+        variant: 'destructive',
+      });
+    },
+  });
+
+  // Handler Ganti Tahun & Bulan
+  const handleYearChange = (newYear: string) => {
+    setSelectedYear(newYear);
+    router.push('/admin/grup');
   };
 
-  useEffect(() => {
-    let isMounted = true;
+  const handleMonthChange = (newMonth: string) => {
+    setSelectedMonth(newMonth);
+    router.push('/admin/grup');
+  };
 
-    async function loadData() {
-      try {
-        const [groupData, jamaahData] = await Promise.all([
-          getGroupsAction(),
-          getJamaahListAction(),
-        ]);
-        if (isMounted) {
-          setGroups(groupData);
-          setJamaahList(jamaahData);
-        }
-      } catch (err: unknown) {
-        const errorMsg =
-          err instanceof Error ? err.message : 'Terjadi kesalahan memuat data';
-        console.error('Failed to load group data:', errorMsg);
-      } finally {
-        if (isMounted) {
-          setLoading(false);
-        }
-      }
-    }
-
-    void loadData();
-
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
-  // Update URL via router (URL bertindak sebagai Single Source of Truth)
   const handleScheduleChange = (newScheduleId: string) => {
     if (!newScheduleId) {
       router.push('/admin/grup');
@@ -132,47 +168,7 @@ function GroupManagementContent() {
     }
   };
 
-  const handleConfirmDeleteGroup = async () => {
-    if (!deleteGroupTarget) return;
-    setDeleting(true);
-    const res = await deleteGroupAction(deleteGroupTarget.id);
-    setDeleting(false);
-
-    if (res.success) {
-      setDeleteGroupTarget(null);
-      await fetchAllData();
-    } else {
-      alert(res.message);
-    }
-  };
-
-  const handleConfirmRemoveMember = async () => {
-    if (!removeMemberTarget) return;
-    setDeleting(true);
-    const res = await removeJamaahFromGroupAction(removeMemberTarget.id);
-    setDeleting(false);
-
-    if (res.success) {
-      setRemoveMemberTarget(null);
-      await fetchAllData();
-    } else {
-      alert(res.message);
-    }
-  };
-
-  // Ekstraksi Jadwal
-  const scheduleMap = new Map<string, ScheduleOption>();
-  groups.forEach((g) => {
-    if (g.schedules && g.schedules.id) {
-      scheduleMap.set(g.schedules.id, {
-        id: g.schedules.id,
-        departure_date: g.schedules.departure_date,
-        packages: g.schedules.packages,
-      });
-    }
-  });
-  const allSchedules: ScheduleOption[] = Array.from(scheduleMap.values());
-
+  // Processing Filter Keberangkatan Unik
   const availableYears = Array.from(
     new Set(
       allSchedules.map((s) =>
@@ -184,10 +180,10 @@ function GroupManagementContent() {
   const filteredSchedules = allSchedules.filter((s) => {
     const depDate = new Date(s.departure_date);
     const yr = depDate.getFullYear().toString();
-    const mo = (depDate.getMonth() + 1).toString().padStart(2, '0');
+    const moName = MONTH_NAMES[depDate.getMonth()];
 
     const matchYear = selectedYear === 'all' || yr === selectedYear;
-    const matchMonth = selectedMonth === 'all' || mo === selectedMonth;
+    const matchMonth = selectedMonth === 'all' || moName === selectedMonth;
 
     return matchYear && matchMonth;
   });
@@ -207,40 +203,68 @@ function GroupManagementContent() {
     })
   );
 
-  const countForMonth = (monthCode: string) => {
+  // Auto Reset URL schedule_id
+  useEffect(() => {
+    if (searchableScheduleOptions.length === 0) {
+      if (selectedScheduleId) {
+        router.replace('/admin/grup');
+      }
+      return;
+    }
+
+    const isValidScheduleInCurrentFilter = searchableScheduleOptions.some(
+      (opt) => opt.value === selectedScheduleId
+    );
+
+    if (!selectedScheduleId || !isValidScheduleInCurrentFilter) {
+      const firstScheduleId = searchableScheduleOptions[0].value;
+      router.replace(`/admin/grup?schedule_id=${firstScheduleId}`);
+    }
+  }, [selectedScheduleId, searchableScheduleOptions, router]);
+
+  const countForMonth = (monthName: string) => {
     return allSchedules.filter((s) => {
       const depDate = new Date(s.departure_date);
       const yr = depDate.getFullYear().toString();
-      const mo = (depDate.getMonth() + 1).toString().padStart(2, '0');
+      const moName = MONTH_NAMES[depDate.getMonth()];
       const matchYear = selectedYear === 'all' || yr === selectedYear;
-      return matchYear && mo === monthCode;
+      return matchYear && moName === monthName;
     }).length;
   };
 
-  const groupsForSelectedSchedule = selectedScheduleId
-    ? groups.filter((g) => g.schedule_id === selectedScheduleId)
-    : [];
-
-  const finalFilteredGroups = groupsForSelectedSchedule.filter(
-    (g) => (g.group_type || 'bus') === activeTab
+  const isCurrentScheduleValid = searchableScheduleOptions.some(
+    (opt) => opt.value === selectedScheduleId
   );
 
-  const busCount = groupsForSelectedSchedule.filter(
-    (g) => (g.group_type || 'bus') === 'bus'
-  ).length;
-  const roomCount = groupsForSelectedSchedule.filter(
-    (g) => g.group_type === 'room'
-  ).length;
-  const bimbinganCount = groupsForSelectedSchedule.filter(
-    (g) => g.group_type === 'bimbingan'
-  ).length;
-  const otherCount = groupsForSelectedSchedule.filter(
-    (g) => g.group_type === 'other'
-  ).length;
+  const groupsForSelectedSchedule =
+    selectedScheduleId && isCurrentScheduleValid
+      ? groups.filter((g) => g.schedule_id === selectedScheduleId)
+      : [];
 
-  const totalAssignedJamaah = groupsForSelectedSchedule.reduce(
-    (acc, g) => acc + (g.group_members?.length || 0),
-    0
+  // Processing Dynamic Categories
+  const categoryMap = new Map<string, number>();
+  groupsForSelectedSchedule.forEach((g) => {
+    const cat = g.group_type || 'Bus';
+    categoryMap.set(cat, (categoryMap.get(cat) || 0) + 1);
+  });
+
+  const dynamicCategories = Array.from(categoryMap.entries()).map(
+    ([key, count]) => ({
+      key,
+      label: key,
+      count,
+    })
+  );
+
+  if (dynamicCategories.length === 0) {
+    dynamicCategories.push({ key: 'Bus', label: 'Bus', count: 0 });
+  }
+
+  const currentActiveTab = activeTab || dynamicCategories[0]?.key || 'Bus';
+
+  const finalFilteredGroups = groupsForSelectedSchedule.filter(
+    (g) =>
+      (g.group_type || 'Bus').toLowerCase() === currentActiveTab.toLowerCase()
   );
 
   return (
@@ -252,11 +276,11 @@ function GroupManagementContent() {
             Manajemen Grup & Manifest
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Pengelompokan jamaah berdasarkan Bus, Kamar Hotel, dan Rombongan
-            Bimbingan.
+            Pengelompokan jamaah secara dinamis berdasarkan Bus, Rombongan,
+            Kereta Cepat, dll.
           </p>
         </div>
-        {selectedScheduleId && (
+        {selectedScheduleId && searchableScheduleOptions.length > 0 && (
           <button
             type="button"
             onClick={() => {
@@ -270,7 +294,7 @@ function GroupManagementContent() {
         )}
       </div>
 
-      {/* Sub Filter Header */}
+      {/* Filter Header Component */}
       <ScheduleFilterHeader
         selectedYear={selectedYear}
         selectedMonth={selectedMonth}
@@ -278,23 +302,14 @@ function GroupManagementContent() {
         availableYears={availableYears}
         searchableScheduleOptions={searchableScheduleOptions}
         allSchedulesCount={countForMonth}
-        onYearChange={(yr) => setSelectedYear(yr)}
-        onMonthChange={(mo) => setSelectedMonth(mo)}
+        onYearChange={handleYearChange}
+        onMonthChange={handleMonthChange}
         onScheduleChange={handleScheduleChange}
       />
 
-      {/* Content Body */}
-      {!selectedScheduleId ? (
-        <div className="bg-white p-16 text-center rounded-2xl border border-dashed border-slate-300 text-slate-500 space-y-3">
-          <Calendar className="h-10 w-10 text-slate-300 mx-auto" />
-          <div className="font-extrabold text-slate-800 text-base">
-            Pilih Jadwal Keberangkatan
-          </div>
-          <p className="text-xs text-slate-400 max-w-md mx-auto">
-            Cari dan pilih jadwal melalui pencari pintar di atas atau sesuaikan
-            filter Bulan & Tahun.
-          </p>
-        </div>
+      {/* Main Content Area */}
+      {!selectedScheduleId || searchableScheduleOptions.length === 0 ? (
+        <GroupEmptyState type="no-schedule-selected" />
       ) : loading ? (
         <div className="p-16 text-center text-slate-400">
           <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2 text-amber-500" />
@@ -302,79 +317,14 @@ function GroupManagementContent() {
         </div>
       ) : (
         <div className="space-y-6">
-          {/* Ringkasan KPI */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-1">
-              <div className="text-[10px] font-bold uppercase text-amber-600 tracking-wider">
-                Bus Keberangkatan
-              </div>
-              <div className="text-xl font-extrabold text-slate-900">
-                {busCount} Bus
-              </div>
-              <div className="text-[10px] text-slate-500 font-medium">
-                Armada aktif
-              </div>
-            </div>
-
-            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-1">
-              <div className="text-[10px] font-bold uppercase text-indigo-600 tracking-wider">
-                Kamar Hotel
-              </div>
-              <div className="text-xl font-extrabold text-slate-900">
-                {roomCount} Kamar
-              </div>
-              <div className="text-[10px] text-slate-500 font-medium">
-                Double / Triple / Quad
-              </div>
-            </div>
-
-            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-1">
-              <div className="text-[10px] font-bold uppercase text-emerald-600 tracking-wider">
-                Rombongan Bimbingan
-              </div>
-              <div className="text-xl font-extrabold text-slate-900">
-                {bimbinganCount} Rombongan
-              </div>
-              <div className="text-[10px] text-slate-500 font-medium">
-                Muthawwif / Pembimbing
-              </div>
-            </div>
-
-            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-1">
-              <div className="text-[10px] font-bold uppercase text-slate-400 tracking-wider">
-                Jamaah Teralokasi
-              </div>
-              <div className="text-xl font-extrabold text-slate-900">
-                {totalAssignedJamaah}
-              </div>
-              <div className="text-[10px] text-slate-500 font-medium">
-                Di seluruh grup
-              </div>
-            </div>
-          </div>
-
-          {/* Tab Navigation */}
           <GroupTabNavigation
-            activeTab={activeTab}
-            busCount={busCount}
-            roomCount={roomCount}
-            bimbinganCount={bimbinganCount}
-            otherCount={otherCount}
+            activeTab={currentActiveTab}
+            categories={dynamicCategories}
             onTabChange={(tab) => setActiveTab(tab)}
           />
 
-          {/* Grid Kartu Grup */}
           {finalFilteredGroups.length === 0 ? (
-            <div className="bg-white p-12 text-center rounded-2xl border border-slate-200 text-slate-500 text-xs space-y-2">
-              <Users className="h-8 w-8 text-slate-300 mx-auto" />
-              <div className="font-bold text-slate-700">
-                Belum Ada Grup Kategori Ini
-              </div>
-              <p className="text-slate-400 max-w-sm mx-auto">
-                Klik tombol &quot;Buat Grup Baru&quot; di atas untuk menambahkan
-                item di kategori ini.
-              </p>
-            </div>
+            <GroupEmptyState type="no-groups-in-tab" />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
               {finalFilteredGroups.map((group) => (
@@ -406,7 +356,6 @@ function GroupManagementContent() {
         initialData={selectedGroup}
         schedules={allSchedules}
         onClose={() => setIsFormModalOpen(false)}
-        onSuccess={fetchAllData}
       />
 
       <AssignJamaahModal
@@ -414,7 +363,6 @@ function GroupManagementContent() {
         group={assignGroupTarget}
         availableJamaah={jamaahList}
         onClose={() => setAssignGroupTarget(null)}
-        onSuccess={fetchAllData}
       />
 
       <ConfirmDialog
@@ -424,8 +372,10 @@ function GroupManagementContent() {
         confirmLabel="Ya, Hapus Grup"
         cancelLabel="Batal"
         variant="danger"
-        isLoading={deleting}
-        onConfirm={handleConfirmDeleteGroup}
+        isLoading={deleteGroupMutation.isPending}
+        onConfirm={() =>
+          deleteGroupTarget && deleteGroupMutation.mutate(deleteGroupTarget.id)
+        }
         onClose={() => setDeleteGroupTarget(null)}
       />
 
@@ -436,8 +386,11 @@ function GroupManagementContent() {
         confirmLabel="Ya, Keluarkan"
         cancelLabel="Batal"
         variant="danger"
-        isLoading={deleting}
-        onConfirm={handleConfirmRemoveMember}
+        isLoading={removeMemberMutation.isPending}
+        onConfirm={() =>
+          removeMemberTarget &&
+          removeMemberMutation.mutate(removeMemberTarget.id)
+        }
         onClose={() => setRemoveMemberTarget(null)}
       />
     </div>

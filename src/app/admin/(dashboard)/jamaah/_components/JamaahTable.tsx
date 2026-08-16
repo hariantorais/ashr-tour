@@ -23,6 +23,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import Link from 'next/link';
+import { memo } from 'react';
 
 interface JamaahTableProps {
   data: JamaahDetailItem[];
@@ -32,7 +33,7 @@ interface JamaahTableProps {
   onDelete: (id: string, name: string) => void;
 }
 
-export default function JamaahTable({
+function JamaahTableComponent({
   data,
   loading,
   searchQuery,
@@ -54,8 +55,8 @@ export default function JamaahTable({
     return (
       <div className="p-16 text-center text-slate-400 text-xs font-medium">
         {searchQuery
-          ? 'Tidak ada data jamaah yang cocok dengan kata kunci pencarian.'
-          : 'Belum ada data jamaah terdaftar dalam sistem.'}
+          ? 'Tidak ada data jamaah yang cocok dengan pencarian atau filter terpilih.'
+          : 'Belum ada data jamaah terdaftar pada periode ini.'}
       </div>
     );
   }
@@ -211,7 +212,7 @@ export default function JamaahTable({
                   </div>
                 </TableCell>
 
-                {/* 5. Status Berkas (Bisa diklik untuk mengarah ke halaman dokumen) */}
+                {/* 5. Status Berkas */}
                 <TableCell className="py-3.5 px-4">
                   <Link
                     href={`/admin/jamaah/${jamaah.id}/dokumen`}
@@ -222,7 +223,7 @@ export default function JamaahTable({
                   </Link>
                 </TableCell>
 
-                {/* 6. Aksi (Tombol Dokumen dihilangkan, sisa Edit & Hapus) */}
+                {/* 6. Aksi */}
                 <TableCell className="py-3.5 px-4 text-center">
                   <div className="flex items-center justify-center gap-1.5">
                     <Button
@@ -258,3 +259,5 @@ export default function JamaahTable({
     </div>
   );
 }
+
+export default memo(JamaahTableComponent);

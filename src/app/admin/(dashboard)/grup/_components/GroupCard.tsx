@@ -3,8 +3,18 @@
 import {
   type GroupDetailItem,
   type GroupMemberWithJamaah,
-} from '@/lib/actions/group.actions';
-import { Bus, Home, Pencil, Trash2, UserPlus, Users, X } from 'lucide-react';
+} from '@/app/admin/(dashboard)/grup/_lib/group.actions';
+import {
+  Bus,
+  Compass,
+  Pencil,
+  Train,
+  Trash2,
+  UserPlus,
+  Users,
+  Utensils,
+  X,
+} from 'lucide-react';
 
 interface GroupCardProps {
   group: GroupDetailItem;
@@ -25,27 +35,60 @@ export default function GroupCard({
   const maxCap = group.max_capacity || group.capacity || 40;
   const isFull = members.length >= maxCap;
 
-  const getCategoryBadge = (type?: string | null) => {
-    switch (type) {
-      case 'bus':
-        return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200">
-            <Bus className="h-3 w-3" /> BUS
-          </span>
-        );
-      case 'room':
-        return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200">
-            <Home className="h-3 w-3" /> KAMAR
-          </span>
-        );
-      default:
-        return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">
-            <Users className="h-3 w-3" /> BIMBINGAN
-          </span>
-        );
+  // Helper untuk menentukan visual Badge secara kontekstual & dinamis
+  const renderCategoryBadge = (categoryType: string) => {
+    const typeLower = (categoryType || 'Bus').toLowerCase();
+
+    if (typeLower.includes('bus')) {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200 uppercase">
+          <Bus className="h-3 w-3" /> {categoryType}
+        </span>
+      );
     }
+
+    if (
+      typeLower.includes('kereta') ||
+      typeLower.includes('train') ||
+      typeLower.includes('haramain')
+    ) {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-50 text-blue-700 border border-blue-200 uppercase">
+          <Train className="h-3 w-3" /> {categoryType}
+        </span>
+      );
+    }
+
+    if (
+      typeLower.includes('bimbingan') ||
+      typeLower.includes('kloter') ||
+      typeLower.includes('rombongan')
+    ) {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 uppercase">
+          <Compass className="h-3 w-3" /> {categoryType}
+        </span>
+      );
+    }
+
+    if (
+      typeLower.includes('catering') ||
+      typeLower.includes('resto') ||
+      typeLower.includes('makan')
+    ) {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200 uppercase">
+          <Utensils className="h-3 w-3" /> {categoryType}
+        </span>
+      );
+    }
+
+    // Default badge untuk kategori kustom lainnya
+    return (
+      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-slate-100 text-slate-700 border border-slate-200 uppercase">
+        <Users className="h-3 w-3" /> {categoryType}
+      </span>
+    );
   };
 
   return (
@@ -54,7 +97,7 @@ export default function GroupCard({
       <div className="p-5 border-b border-slate-100 space-y-3">
         <div className="flex items-start justify-between gap-2">
           <div className="space-y-1.5">
-            {getCategoryBadge(group.group_type)}
+            {renderCategoryBadge(group.group_type)}
             <h3 className="font-extrabold text-slate-900 text-sm leading-snug">
               {group.group_name}
             </h3>
@@ -82,6 +125,13 @@ export default function GroupCard({
             </button>
           </div>
         </div>
+
+        {/* Notes (jika ada) */}
+        {group.notes && (
+          <p className="text-[11px] text-slate-500 italic bg-slate-50 p-2 rounded-lg border border-slate-100 line-clamp-2">
+            &quot;{group.notes}&quot;
+          </p>
+        )}
 
         {/* Progress Kapasitas */}
         <div className="space-y-1.5 pt-1">
@@ -126,7 +176,7 @@ export default function GroupCard({
                   {m.jamaah.full_name}
                 </div>
                 <div className="text-[10px] text-slate-400 font-medium">
-                  {m.jamaah.gender === 'L' ? 'Laki-laki' : 'Perempuan'}
+                  Gender: {m.jamaah.gender === 'L' ? 'Laki-laki' : 'Perempuan'}
                 </div>
               </div>
               <button

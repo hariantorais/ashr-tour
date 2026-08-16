@@ -1,5 +1,6 @@
 'use server';
 
+import { MONTH_NAMES } from '@/lib/constants/date.constants';
 import { decryptData, encryptData, generateHash } from '@/lib/crypto';
 import { createClient } from '@/lib/supabase/server';
 import { revalidatePath } from 'next/cache';
@@ -11,6 +12,7 @@ export interface JamaahDetailItem {
   full_name: string;
   nik: string;
   phone: string;
+  schedule_id?: string | null;
   gender: 'L' | 'P';
   birth_date: string;
   passport_number?: string;
@@ -28,8 +30,10 @@ export interface JamaahDetailItem {
   created_at?: string;
   registrations?: {
     registration_number: string;
+    schedule_id?: string | null;
     status?: string;
     schedules?: {
+      id?: string;
       departure_date?: string;
       packages?: {
         title: string;
@@ -38,17 +42,29 @@ export interface JamaahDetailItem {
   } | null;
 }
 
+export interface PaginatedJamaahResponse {
+  data: JamaahDetailItem[];
+  meta: {
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  };
+}
+
 interface SupabasePackageRelation {
   title: string;
 }
 
 interface SupabaseScheduleRelation {
+  id?: string;
   departure_date?: string;
   packages?: SupabasePackageRelation | SupabasePackageRelation[] | null;
 }
 
 interface SupabaseRegistrationRelation {
   registration_number: string;
+  schedule_id?: string | null;
   status?: string;
   schedules?: SupabaseScheduleRelation | SupabaseScheduleRelation[] | null;
 }
@@ -87,6 +103,7 @@ function transformJamaahRawRow(item: SupabaseJamaahRawRow): JamaahDetailItem {
     : item.registrations;
 
   let regFormatted: JamaahDetailItem['registrations'] = null;
+  let extractedScheduleId: string | null = null;
 
   if (regRelation) {
     const schedRelation = Array.isArray(regRelation.schedules)
@@ -102,14 +119,20 @@ function transformJamaahRawRow(item: SupabaseJamaahRawRow): JamaahDetailItem {
         ? schedRelation.packages[0]
         : schedRelation.packages;
 
+      extractedScheduleId = schedRelation.id || regRelation.schedule_id || null;
+
       schedFormatted = {
+        id: schedRelation.id,
         departure_date: schedRelation.departure_date,
         packages: pkgRelation ? { title: pkgRelation.title } : null,
       };
+    } else if (regRelation.schedule_id) {
+      extractedScheduleId = regRelation.schedule_id;
     }
 
     regFormatted = {
       registration_number: regRelation.registration_number,
+      schedule_id: extractedScheduleId,
       status: regRelation.status,
       schedules: schedFormatted,
     };
@@ -118,6 +141,7 @@ function transformJamaahRawRow(item: SupabaseJamaahRawRow): JamaahDetailItem {
   return {
     id: item.id,
     registration_id: item.registration_id,
+    schedule_id: extractedScheduleId,
     full_name: item.full_name,
     gender: item.gender,
     birth_date: item.birth_date,
@@ -137,7 +161,12 @@ function transformJamaahRawRow(item: SupabaseJamaahRawRow): JamaahDetailItem {
   };
 }
 
-export async function getJamaahListAction(): Promise<JamaahDetailItem[]> {
+/**
+ * Mengambil daftar jamaah murni (untuk Modal Assign Group).
+ */
+export async function getJamaahListAction(
+  scheduleId?: string
+): Promise<JamaahDetailItem[]> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from('jamaah')
@@ -159,8 +188,10 @@ export async function getJamaahListAction(): Promise<JamaahDetailItem[]> {
       created_at,
       registrations (
         registration_number,
+        schedule_id,
         status,
         schedules (
+          id,
           departure_date,
           packages (
             title
@@ -178,9 +209,163 @@ export async function getJamaahListAction(): Promise<JamaahDetailItem[]> {
   }
 
   const rawList = (data as unknown as SupabaseJamaahRawRow[]) || [];
-  const transformed = rawList.map(transformJamaahRawRow);
+  let transformed = rawList.map(transformJamaahRawRow);
+
+  if (scheduleId) {
+    transformed = transformed.filter((j) => j.schedule_id === scheduleId);
+  }
 
   return JSON.parse(JSON.stringify(transformed));
+}
+
+/**
+ * Server Action utama dengan Filter Kompleks (Tahun, Bulan, Paket) & Server-Side Pagination.
+ */
+export async function getJamaahPaginatedAction({
+  page = 1,
+  limit = 10,
+  search = '',
+  year = 'all',
+  month = 'all',
+  scheduleId = 'all',
+  gender = 'all',
+  documentStatus = 'all',
+}: {
+  page?: number;
+  limit?: number;
+  search?: string;
+  year?: string;
+  month?: string;
+  scheduleId?: string;
+  gender?: string;
+  documentStatus?: string;
+}): Promise<PaginatedJamaahResponse> {
+  const supabase = await createClient();
+
+  const from = (page - 1) * limit;
+  const to = from + limit - 1;
+
+  // 1. Inisialisasi Query dasar (TANPA .returns() di awal)
+  let query = supabase
+    .from('jamaah')
+    .select(
+      `
+      id,
+      registration_id,
+      full_name,
+      nik_encrypted,
+      phone_encrypted,
+      email_encrypted,
+      gender,
+      birth_date,
+      passport_number_encrypted,
+      passport_expiry,
+      ktp_file_url,
+      passport_file_url,
+      photo_file_url,
+      created_at,
+      registrations!inner (
+        registration_number,
+        schedule_id,
+        status,
+        schedules!inner (
+          id,
+          departure_date,
+          packages (
+            title
+          )
+        )
+      )
+    `,
+      { count: 'exact' }
+    )
+    .is('deleted_at', null); // 🔑 .is() berjalan normal di sini!
+
+  // 2. Filter Search Nama Jamaah
+  if (search.trim()) {
+    query = query.ilike('full_name', `%${search.trim()}%`);
+  }
+
+  // 3. Filter Gender
+  if (gender && gender !== 'all') {
+    query = query.eq('gender', gender);
+  }
+
+  // 4. Filter Kelengkapan Dokumen
+  if (documentStatus === 'complete') {
+    query = query
+      .neq('ktp_file_url', null)
+      .neq('passport_file_url', null)
+      .neq('photo_file_url', null);
+  } else if (documentStatus === 'incomplete') {
+    query = query.or(
+      'ktp_file_url.is.null,passport_file_url.is.null,photo_file_url.is.null'
+    );
+  }
+
+  // 5. Filter Schedule ID / Paket
+  if (scheduleId && scheduleId !== 'all') {
+    query = query.eq('registrations.schedule_id', scheduleId);
+  }
+
+  // 6. Filter Tanggal (Tahun & Bulan)
+  if (year !== 'all') {
+    const targetYear = parseInt(year, 10);
+
+    if (month !== 'all') {
+      const monthIndex = MONTH_NAMES.findIndex(
+        (m: string) => m.toLowerCase() === month.toLowerCase()
+      );
+
+      if (monthIndex !== -1) {
+        const startDate = new Date(Date.UTC(targetYear, monthIndex, 1))
+          .toISOString()
+          .split('T')[0];
+        const endDate = new Date(Date.UTC(targetYear, monthIndex + 1, 0))
+          .toISOString()
+          .split('T')[0];
+
+        query = query
+          .gte('registrations.schedules.departure_date', startDate)
+          .lte('registrations.schedules.departure_date', endDate);
+      }
+    } else {
+      const startDate = `${targetYear}-01-01`;
+      const endDate = `${targetYear}-12-31`;
+
+      query = query
+        .gte('registrations.schedules.departure_date', startDate)
+        .lte('registrations.schedules.departure_date', endDate);
+    }
+  }
+
+  // 7. 🔑 Panggil .returns<T>() di akhir bersamaan dengan .order() dan .range()
+  const { data, count, error } = await query
+    .order('created_at', { ascending: false })
+    .range(from, to)
+    .returns<SupabaseJamaahRawRow[]>();
+
+  if (error) {
+    console.error('Error fetching paginated jamaah:', error.message);
+    return {
+      data: [],
+      meta: { total: 0, page, limit, totalPages: 0 },
+    };
+  }
+
+  const rawList: SupabaseJamaahRawRow[] = data || [];
+  const transformed: JamaahDetailItem[] = rawList.map(transformJamaahRawRow);
+  const total: number = count || 0;
+
+  return {
+    data: JSON.parse(JSON.stringify(transformed)) as JamaahDetailItem[],
+    meta: {
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    },
+  };
 }
 
 export async function getJamaahByIdAction(
@@ -242,7 +427,6 @@ export async function updateJamaahAction(rawValues: JamaahFormValues) {
     };
   }
 
-  // 🔑 REVALIDATE KEDUA RUTE AGAR CACHE NEXT.JS TER-RESET KESELURUHAN
   revalidatePath('/admin/jamaah');
   revalidatePath(`/admin/jamaah/${values.id}/dokumen`);
 

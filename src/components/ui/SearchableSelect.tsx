@@ -1,6 +1,6 @@
 'use client';
 
-import { Calendar, Check, ChevronsUpDown, Search } from 'lucide-react';
+import { Check, ChevronDown, Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 export interface SearchableOption {
@@ -9,35 +9,36 @@ export interface SearchableOption {
   subLabel?: string;
 }
 
-interface SearchableSelectProps {
-  label?: string;
+export interface SearchableSelectProps {
   options: SearchableOption[];
-  value: string;
+  value?: string;
   onChange: (value: string) => void;
   placeholder?: string;
+  emptyMessage?: string; // 🔑 Ditambahkan agar tidak melempar error ts(2322)
+  disabled?: boolean;
 }
 
 export function SearchableSelect({
-  label,
   options,
   value,
   onChange,
-  placeholder = 'Pilih atau cari...',
+  placeholder = 'Pilih opsi...',
+  emptyMessage = 'Tidak ada data ditemukan',
+  disabled = false,
 }: SearchableSelectProps) {
   const [isOpen, setIsOpen] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const containerRef = useRef<HTMLDivElement>(null);
 
   const selectedOption = options.find((opt) => opt.value === value);
 
   const filteredOptions = options.filter(
     (opt) =>
-      opt.label.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      opt.label.toLowerCase().includes(searchQuery.toLowerCase()) ||
       (opt.subLabel &&
-        opt.subLabel.toLowerCase().includes(searchTerm.toLowerCase()))
+        opt.subLabel.toLowerCase().includes(searchQuery.toLowerCase()))
   );
 
-  // Close dropdown on click outside
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (
@@ -47,63 +48,59 @@ export function SearchableSelect({
         setIsOpen(false);
       }
     };
+
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
   return (
-    <div className="space-y-1 relative" ref={containerRef}>
-      {label && (
-        <label className="block text-[11px] font-bold text-slate-700">
-          {label}
-        </label>
-      )}
-
-      {/* Trigger Button */}
+    <div ref={containerRef} className="relative w-full">
       <button
         type="button"
+        disabled={disabled}
         onClick={() => setIsOpen(!isOpen)}
-        className="w-full px-3.5 py-2.5 border border-amber-500/30 rounded-xl text-xs font-medium bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/20 flex items-center justify-between shadow-xs transition-all hover:border-amber-500/60 cursor-pointer"
+        className="w-full flex items-center justify-between px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 hover:bg-slate-100/80 transition-all focus:outline-hidden focus:ring-2 focus:ring-amber-500/20 disabled:opacity-50 cursor-pointer"
       >
-        <span className="truncate flex items-center gap-2">
-          <Calendar className="h-4 w-4 text-amber-500 flex-shrink-0" />
+        <span className="truncate text-left">
           {selectedOption ? (
             <span>
-              <strong className="text-slate-900">{selectedOption.label}</strong>
+              {selectedOption.label}
               {selectedOption.subLabel && (
-                <span className="text-slate-400 ml-1.5 font-normal">
-                  ({selectedOption.subLabel})
+                <span className="text-[10px] text-slate-400 block font-normal truncate">
+                  {selectedOption.subLabel}
                 </span>
               )}
             </span>
           ) : (
-            <span className="text-slate-400">{placeholder}</span>
+            <span className="text-slate-400 font-normal">{placeholder}</span>
           )}
         </span>
-        <ChevronsUpDown className="h-4 w-4 text-slate-400 ml-2 flex-shrink-0" />
+        <ChevronDown
+          className={`h-4 w-4 text-slate-400 ml-2 shrink-0 transition-transform ${
+            isOpen ? 'rotate-180' : ''
+          }`}
+        />
       </button>
 
-      {/* Popover Content */}
       {isOpen && (
-        <div className="absolute z-50 mt-1 w-full bg-white rounded-2xl border border-slate-200 shadow-xl overflow-hidden animate-in fade-in duration-100">
-          {/* Search Bar Inside Dropdown */}
-          <div className="p-2 border-b border-slate-100 relative">
-            <Search className="absolute left-4 top-3.5 h-3.5 w-3.5 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Ketik nama paket atau tanggal..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-amber-500"
-              autoFocus
-            />
+        <div className="absolute z-50 mt-1.5 w-full bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden animate-in fade-in duration-100">
+          <div className="p-2 border-b border-slate-100">
+            <div className="relative">
+              <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari..."
+                className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-hidden focus:border-amber-500"
+              />
+            </div>
           </div>
 
-          {/* Options List */}
-          <div className="max-h-60 overflow-y-auto p-1 space-y-0.5">
+          <div className="max-h-56 overflow-y-auto p-1 space-y-0.5">
             {filteredOptions.length === 0 ? (
-              <div className="p-3 text-center text-xs text-slate-400 italic">
-                Jadwal tidak ditemukan
+              <div className="p-3 text-xs text-slate-400 italic text-center">
+                {emptyMessage}
               </div>
             ) : (
               filteredOptions.map((opt) => {
@@ -115,26 +112,24 @@ export function SearchableSelect({
                     onClick={() => {
                       onChange(opt.value);
                       setIsOpen(false);
-                      setSearchTerm('');
+                      setSearchQuery('');
                     }}
-                    className={`w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between transition-all cursor-pointer ${
+                    className={`w-full text-left p-2 rounded-xl text-xs transition-all flex items-center justify-between cursor-pointer ${
                       isSelected
-                        ? 'bg-amber-50 text-amber-900 font-bold'
-                        : 'text-slate-700 hover:bg-slate-50'
+                        ? 'bg-amber-50 text-amber-950 font-bold'
+                        : 'hover:bg-slate-50 text-slate-700 font-medium'
                     }`}
                   >
                     <div className="truncate">
-                      <div className="font-bold text-slate-900">
-                        {opt.label}
-                      </div>
+                      <div>{opt.label}</div>
                       {opt.subLabel && (
-                        <div className="text-[10px] text-slate-400">
+                        <div className="text-[10px] text-slate-400 font-normal">
                           {opt.subLabel}
                         </div>
                       )}
                     </div>
                     {isSelected && (
-                      <Check className="h-4 w-4 text-amber-600 ml-2 flex-shrink-0" />
+                      <Check className="h-3.5 w-3.5 text-amber-600 shrink-0 ml-2" />
                     )}
                   </button>
                 );
